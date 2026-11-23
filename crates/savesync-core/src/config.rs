@@ -47,12 +47,22 @@ pub struct StoreConfig {
     pub path: Option<PathBuf>,
 }
 
+/// Device settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct DeviceConfig {
+    /// Display name.
+    pub name: Option<String>,
+}
+
 /// Parsed configuration. Sections owned by other components are preserved.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
     /// Per-game overrides.
     pub games: BTreeMap<String, GameOverride>,
+    /// Device settings.
+    pub device: DeviceConfig,
     /// Manifest settings.
     pub manifest: ManifestConfig,
     /// Store settings.

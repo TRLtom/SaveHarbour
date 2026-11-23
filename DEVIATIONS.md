@@ -1,0 +1,58 @@
+# Deviations and judgement calls
+
+`SCOPE.md` is the source of truth; the D1–D8 brief overrides it where they
+differ. Each line: the call, then why.
+
+## Brief vs scope
+
+- **Two crates, not nine.** The brief asks for `savesync-core` + `savesync-cli`; §15's crates are modules of core. Boundaries are enforced by `tests/architecture.rs` (text search) and module privacy instead of crate visibility.
+- **Manifest pinned to a commit, refreshed at most weekly.** The brief says pin, §8 says latest. `DEFAULT_REV` is a commit, `[manifest] rev` changes it, the ETag / ≥95% / full-parse rules of §8 apply. Consequence: new games need a new pin.
+- **Only `scan` uses the network** (`--offline` disables it). Every other command uses the cache.
+- **CLI names follow the brief** (`snapshot`, `list`, `override`), not §13 (`backup`, `history`, `games`).
+- **"S6 never touch a running game" in the brief is S2 in §11.** Implemented and tested as S2. S6 (launch wrapper) is D9.
+- **"Refcounted blobs" are counted from the snapshot files on every GC run**, never stored. Stored counters can drift; §7 asks for mark-and-sweep.
+- **No `cargo-deny`.** §16 lists it under D1, the brief's D1 list does not. Not set up.
+
+## Safety
+
+- **Unknown process state refuses snapshots as well as restores.** S2 only covers writes, but a snapshot of a half-written save is a bad backup. Until D9, the user must pass `--assume-not-running`; a known running game beats the flag.
+- **Interrupted restores are rolled back, not forward**, until the `committed` journal phase. One direction is easier to audit, and the old state is proven to be in the store. From `committed` on they are completed.
+- **If the game starts in the middle of the rename loop, we stop and leave the journal.** Rolling back would write under a running game (S2). Until recovery, that game's saves can be a mix of old and new files (each file intact) and snapshot/restore of it are refused.
+- **Content the game wrote onto such a mix is snapshotted before rollback**, reported, and restorable. Files the restore had not reached are left as the game wrote them.
+- **R3 vs S2:** when a game starts during staging, the staging directory is still deleted (R3 says "staging cleaned"), although it lies under a save root. Crash recovery, by contrast, waits for the game to stop.
+- **Head is updated before the journal is cleared** (§11 lists the reverse), so a crash between the two can still complete it.
+- **Removed files are moved into staging first**, so "was this step applied?" can always be read from disk.
+- **Snapshots record their `patterns`** (extra field in the §7 schema, optional on read). Restoring an old snapshot never deletes files in locations added to the game later. This narrows FR-9.
+- **Restore refuses** paths outside the game's current patterns, symlinks below a save root, files it did not scan, and files owned by another user (S12: ownership could not be kept).
+- **Modes:** a replaced file keeps its live mode and group; a new file gets the recorded mode, else the default. mtime comes from the snapshot.
+- **Symlinks below a save root are skipped and reported**, never followed. Literal pattern components may be symlinks (relocated folders). A symlinked save *file* is therefore not backed up.
+- **An empty save is not snapshotted** (except as pre-restore). Zero files usually means an unmounted disk.
+- **A snapshot is all-or-nothing**: unreadable, non-Unicode or constantly changing files fail it.
+- **A corrupt blob hit by dedupe is renamed aside** and rewritten. S8 forbids overwriting; keeping a bad blob would poison new snapshots.
+- **Dedupe touches the blob's mtime**, restarting GC's grace period. Metadata only.
+- **48 h GC grace and the lease also apply to local stores**, because the folder may be a NAS share. GC stops if any snapshot, head or journal is unreadable.
+- **Free policy vs S11:** recent pre-restore snapshots (<30 days) stay even if there are several. S11 wins.
+- **`gc` prunes nothing unless `--retention free`.** The tiered paid policy belongs to the closed `sync` crate (D18).
+- **`STORE.json` is never created in a non-empty folder.**
+- **A damaged `device.json` is an error**, not a new identity.
+- **S13 for restore:** 2× the snapshot size is required on every save root's disk, and 500 MB in the store for the safety snapshot.
+- **Elevated Windows processes are allowed**; S12 speaks of root, and ACLs are unaffected.
+
+## Data and discovery
+
+- **No `index.sqlite` / `reindex` yet.** §6 calls it a disposable cache. `rusqlite` is used to read Lutris and GOG databases.
+- **`game_id`:** titles whose slug is lossy, reserved or shared get a hash suffix.
+- **`<storeUserId>`** stays a placeholder only if exactly one id is found; with several accounts the literal id is stored so they cannot collide. Restoring a placeholder on a device with no such folder fails with "run the game once".
+- **Custom paths outside known folders** use `<abs>` (Linux) and `<driveX>` (Windows). These extend Ludusavi's set.
+- **Over-broad patterns** (`<home>`, `<winDocuments>/My Games`, `<base>/*` …) are ignored in the manifest and refused in overrides.
+- **Proton games are case-insensitive**; the on-disk spelling is reused unless the snapshot itself has names differing only by case.
+- **A Steam install seen as native and Proton** is listed once if one view contains the other. Distinct installs need `--source`.
+- **GOG on Windows** is read from Galaxy's database, not the registry, so offline-installer games are missed.
+- **Heroic games without a `GamesConfig` prefix** are skipped (the default prefix is not guessed).
+- **LocalLow and Saved Games** are derived from the home folder: the `dirs` crate does not expose them.
+- **Not in this job:** emulator profiles (FR-3), seed list (§8 first run offline), unknown-game heuristics, OneDrive placeholder detection, `\\?\` long paths.
+
+## CLI
+
+- **`--state-dir` and `--store` exist in release builds** (§13: debug only): the store folder is user-chosen. `--fault`, `--fake-running` and `--manifest-file` are debug-only. `--clock-offset` is not implemented.
+- **Exit code 1** covers everything without a §13 code; unknown games and snapshots are 2.

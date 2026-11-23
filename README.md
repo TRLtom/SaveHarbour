@@ -14,4 +14,60 @@ cargo test
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
-Tests never use the network. There is no telemetry.
+Tests never use the network. There is no telemetry. The only network request is
+the Ludusavi manifest download by `scan` (skip it with `scan --offline`).
+
+## Use
+
+```sh
+savesync scan
+savesync snapshot hades-ii --assume-not-running
+savesync list hades-ii
+savesync restore hades-ii <snapshot> --dry-run
+savesync restore hades-ii <snapshot> --assume-not-running
+savesync verify
+savesync gc --dry-run
+savesync override new --name "My Game" "~/games/my game/saves"
+```
+
+Process detection is not built yet, so the engine treats every game as possibly
+running; `--assume-not-running` is your confirmation that it is closed. Every
+command takes `--json`.
+
+Exit codes: 0 ok, 1 other, 2 usage/not found, 10 game running or unknown,
+30 integrity, 40 disk space.
+
+## Reading order for review
+
+1. `fsx.rs`: the only code that mutates the filesystem
+2. `store/`: blobs, snapshots, GC
+3. `restore/`: `mod.rs` (sequence), `apply.rs`, `live.rs`, `recover.rs`
+4. `engine.rs`: lock, recovery first, public API
+5. `resolve/`, `discovery/`, `manifest/`: read-only
+
+## Safety invariants and their tests
+
+`core` = `crates/savesync-core/tests`, `cli` = `crates/savesync-cli/tests/e2e.rs`.
+
+| Invariant | Tests |
+|---|---|
+| S1 atomic writes | `fsx.rs` unit test; core `s5_*`, `random_crashes_never_mix_states` |
+| S2 hands off running games | core `s2_*` (four tests); cli `exit_codes` |
+| S3 reversible | core `s3_*`, `round_trip_is_identity`; cli `read_only_store_aborts_restore` |
+| S4 no unrecorded deletion | core `s4_*`, `s5_crash_at_every_step_*` |
+| S5 crash recovery | core `s5_*` (crash at every step, and again during recovery), `transient_failure_*`, `persistent_failures_*`; cli `killed_restore_recovers_on_next_start` |
+| S7 backup is read-only | core `s7_capture_does_not_touch_saves` |
+| S8 immutability (local part) | core `s8_*`, `recapture_heals_*`, `gc_respects_lease_*` |
+| S9 verified before staged | core `s9_*` |
+| S11 retention floor | core `s11_gc_never_violates_the_floor` |
+| S12 ownership, no root | core `s12_*`; cli `s12_binary_refuses_root` |
+| S13 disk floor | core `s13_*` |
+| S6, S10, S14 | not in this milestone (launch wrapper, remotes, sync) |
+
+Limits of these tests: crashes are simulated as process death (in-process, and a
+real `abort()` in the CLI tests), not power loss. Disk-full and permission errors
+are mostly injected at the write seam. S2 is checked against a fake detector and
+the engine's own write log, not fanotify/ETW. Two S12 tests do their real work
+only when the suite runs as root.
+
+Judgement calls are in [DEVIATIONS.md](DEVIATIONS.md).

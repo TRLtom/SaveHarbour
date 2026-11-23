@@ -148,6 +148,8 @@ impl PathEnv {
     pub fn to_pattern(&self, input: &str) -> Result<String> {
         let input = if cfg!(windows) { input.replace('\\', "/") } else { input.to_owned() };
         let input = input.trim_end_matches('/');
+        // Windows verbatim form, `\\?\C:\…`.
+        let input = input.strip_prefix("//?/").unwrap_or(input);
         let pattern = if input.starts_with('<') {
             input.to_owned()
         } else if let Some(rest) = input.strip_prefix("~/") {

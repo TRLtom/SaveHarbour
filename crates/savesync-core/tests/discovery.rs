@@ -140,6 +140,17 @@ fn steam_native_flags_cloud_and_drops_broad_patterns() {
 }
 
 #[test]
+fn installed_game_without_saves_is_a_restore_target() {
+    let fx = Fx::new();
+    fx.steam_app(STEAM, 1001, "ProtonQuest");
+    let user = "steamapps/compatdata/1001/pfx/drive_c/users/steamuser";
+    fs::create_dir_all(fx.home().join(STEAM).join(user)).unwrap();
+    let d = fx.run(&fx.linux());
+    assert_eq!(one(&d).set.launcher, Launcher::SteamProton);
+    assert!(!one(&d).present());
+}
+
+#[test]
 fn steam_flatpak_root() {
     let fx = Fx::new();
     fx.steam_app(".var/app/com.valvesoftware.Steam/.local/share/Steam", 1002, "nn");

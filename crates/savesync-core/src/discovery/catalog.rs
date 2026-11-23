@@ -25,6 +25,13 @@ pub struct Candidate {
     pub excluded: bool,
 }
 
+impl Candidate {
+    /// Whether there is something to show: files, or a reason for none.
+    pub fn present(&self) -> bool {
+        self.scan.as_ref().map_or(true, |s| !s.files.is_empty() || !s.skipped.is_empty())
+    }
+}
+
 /// Result of [`discover`].
 #[derive(Debug, Default)]
 pub struct Discovery {
@@ -34,8 +41,8 @@ pub struct Discovery {
     pub warnings: Vec<String>,
 }
 
-/// Find every candidate with save files present, plus every custom game and
-/// every candidate whose scan failed (so that failures are visible).
+/// Every installed game the manifest or the user gives save locations for,
+/// including those without saves yet (a restore target on a new device).
 pub fn discover(host: &Host, manifest: &Manifest, config: &Config) -> Discovery {
     let found = installs(host);
     let mut out = Discovery { warnings: found.warnings, ..Discovery::default() };
@@ -69,18 +76,19 @@ fn drop_subsets(all: &mut Vec<Candidate>) {
     let paths = |c: &Candidate| -> Option<BTreeSet<PathBuf>> {
         Some(c.scan.as_ref().ok()?.files.iter().map(|f| f.path.clone()).collect())
     };
-    let seen: Vec<_> =
-        all.iter().map(|c| (c.set.game_id.clone(), c.set.launcher, paths(c))).collect();
+    let seen: Vec<_> = all.iter().map(|c| (c.set.clone(), paths(c))).collect();
     let mut i = 0;
     all.retain(|_| {
-        let (id, launcher, mine) = &seen[i];
+        let (set, mine) = &seen[i];
         i += 1;
         let Some(mine) = mine else { return true };
-        !seen.iter().any(|(other_id, other, theirs)| {
-            other_id == id
-                && theirs
-                    .as_ref()
-                    .is_some_and(|t| mine.is_subset(t) && (mine != t || other > launcher))
+        !seen.iter().any(|(other, theirs)| {
+            other.game_id == set.game_id
+                && set.hints.install_dir.is_some()
+                && other.hints.install_dir == set.hints.install_dir
+                && theirs.as_ref().is_some_and(|t| {
+                    mine.is_subset(t) && (mine != t || other.launcher > set.launcher)
+                })
         })
     });
 }
@@ -96,20 +104,16 @@ impl Discovery {
     }
 
     fn push(&mut self, set: SaveSet, over: &GameOverride, steam_cloud: bool, has_registry: bool) {
-        let result = scan(&set);
-        let present = match &result {
-            Ok(s) => !s.files.is_empty() || !s.skipped.is_empty(),
-            Err(_) => true,
-        };
-        if present || over.name.is_some() || !over.paths.is_empty() {
-            self.candidates.push(Candidate {
-                set,
-                scan: result,
-                steam_cloud,
-                has_registry,
-                excluded: over.exclude.unwrap_or(steam_cloud),
-            });
+        if set.patterns.is_empty() {
+            return; // nothing in the manifest applies to this OS and store
         }
+        self.candidates.push(Candidate {
+            scan: scan(&set),
+            set,
+            steam_cloud,
+            has_registry,
+            excluded: over.exclude.unwrap_or(steam_cloud),
+        });
     }
 }
 
