@@ -13,6 +13,7 @@ use saveharbour_core::platform::{
     Host, ProcessDetector, RealSystem, RunState, RunningDetector, System,
 };
 use saveharbour_core::seam::{Clock, SystemClock};
+use saveharbour_core::watch::Timing;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -140,16 +141,47 @@ impl App {
     }
 
     /// Open the engine.
-    pub fn engine(&self, assume_idle: bool) -> Result<Engine> {
+    pub fn engine(&self, assume_idle: bool) -> saveharbour_core::Result<Engine> {
         let mut o = Options::new(&self.state_dir, &self.store_dir);
         o.device_name = self.config.device.name.clone().unwrap_or_else(|| "unnamed".into());
         o.manifest_rev = self.manifest_rev.clone();
         o.detector = self.detector(assume_idle);
         #[cfg(debug_assertions)]
         if let Some(f) = &self.debug.fault {
-            o.hook = Arc::new(crate::debug::AbortAt::parse(f)?);
+            o.hook = Arc::new(
+                crate::debug::AbortAt::parse(f).map_err(|e| Error::Invalid(e.to_string()))?,
+            );
         }
-        Ok(Engine::open(o)?)
+        Engine::open(o)
+    }
+
+    /// Read the configuration again.
+    pub fn reload_config(&mut self) -> saveharbour_core::Result<()> {
+        self.config = Config::load(&self.config_path)?;
+        Ok(())
+    }
+
+    /// The manifest used by the last discovery.
+    pub fn manifest_rev(&self) -> Option<String> {
+        self.manifest_rev.clone()
+    }
+
+    /// Delays of `watch`.
+    pub fn timing(&self) -> Timing {
+        #[cfg(debug_assertions)]
+        if let Some(ms) = self.debug.watch_ms {
+            let d = std::time::Duration::from_millis(ms);
+            return Timing {
+                active_poll: d,
+                idle_poll: d,
+                settle: d,
+                rediscover: d,
+                rediscover_empty: d,
+                heartbeat: d,
+                ..Timing::default()
+            };
+        }
+        Timing::default()
     }
 
     /// The real process watcher, plus what the user or a test asserts.

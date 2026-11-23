@@ -378,4 +378,220 @@ mod linux {
         assert!(String::from_utf8_lossy(&o.stderr).contains("root"));
         assert!(!fx.root.join("state").exists() && !fx.root.join("store").exists());
     }
+
+    /// A running daemon and everything it has printed.
+    struct Daemon {
+        child: std::process::Child,
+        lines: std::sync::mpsc::Receiver<String>,
+        seen: Vec<Value>,
+    }
+
+    impl Daemon {
+        fn start(fx: &Fx) -> Self {
+            use std::io::BufRead;
+            let mut child = spawn_child(fx, fx.cmd(&["--watch-ms", "150", "watch"]), true);
+            let out = child.stdout.take().unwrap();
+            let (tx, lines) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                for l in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                    if tx.send(l).is_err() {
+                        break;
+                    }
+                }
+            });
+            Self { child, lines, seen: vec![] }
+        }
+
+        fn wait_for(&mut self, event: &str) -> Value {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                let left = end.saturating_duration_since(std::time::Instant::now());
+                let l = self.lines.recv_timeout(left);
+                let l = l.unwrap_or_else(|_| panic!("no {event}: {:?}", self.seen));
+                let v: Value = serde_json::from_str(&l).unwrap();
+                assert_eq!(v["v"], 1);
+                assert!(v["time"].is_string());
+                if v["event"] != "heartbeat" {
+                    self.seen.push(v.clone());
+                }
+                if v["event"] == event {
+                    return v;
+                }
+            }
+        }
+
+        fn stop(mut self) -> (i32, Vec<Value>) {
+            let pid = self.child.id().to_string();
+            assert!(Command::new("kill").arg(pid).status().unwrap().success());
+            self.wait_for("stopped");
+            let code = self.child.wait().unwrap().code().unwrap();
+            (code, std::mem::take(&mut self.seen))
+        }
+    }
+
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    fn spawn_child(fx: &Fx, mut c: Command, pipe: bool) -> std::process::Child {
+        use std::os::unix::process::CommandExt;
+        fx.own();
+        if fx.as_root {
+            c.uid(65534).gid(65534);
+        }
+        if pipe {
+            c.stdout(std::process::Stdio::piped());
+        }
+        loop {
+            match c.spawn() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                r => return r.unwrap(),
+            }
+        }
+    }
+
+    /// A game: a real process that Steam started, saving just before it exits.
+    fn play(fx: &Fx, id: u32, text: &str) {
+        let script = format!("sleep 1; echo {text} > \"$HOME/.local/share/wq/s\"");
+        let mut c = Command::new("sh");
+        c.args(["-c", &script]).env("SteamAppId", id.to_string()).env("HOME", &fx.home);
+        assert!(spawn_child(fx, c, false).wait().unwrap().success());
+    }
+
+    fn exit_snapshots(fx: &Fx) -> Vec<String> {
+        let list = fx.run(0, &["list", "watch-quest"]);
+        let all = list["snapshots"].as_array().unwrap().iter();
+        all.filter(|s| s["trigger"] == "exit").map(|s| s["id"].as_str().unwrap().into()).collect()
+    }
+
+    /// Tests run in parallel and see each other's processes: one id for each.
+    fn watched(id: u32) -> Fx {
+        let fx = Fx::new();
+        let files = "files: {<xdgData>/wq: {tags: [save]}}";
+        let manifest = format!("Watch Quest: {{{files}, steam: {{id: {id}}}}}");
+        fs::write(fx.root.join("manifest.yaml"), manifest).unwrap();
+        steam(&fx, id, "WQ");
+        fx.put(".local/share/wq/s", "start");
+        fx
+    }
+
+    /// Real binary, real `/proc`, real child process, real signal.
+    #[test]
+    fn daemon_notices_start_and_exit_and_snapshots_once() {
+        const ID: u32 = 4_100_001_001;
+        let fx = watched(ID);
+        let mut d = Daemon::start(&fx);
+        assert_eq!(d.wait_for("games")["watched"][0]["game"], "watch-quest");
+        play(&fx, ID, "one");
+        let first = d.wait_for("snapshot_taken")["snapshot"].as_str().unwrap().to_owned();
+        // Several poll rounds later there is still only one.
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        play(&fx, ID, "two");
+        let second = d.wait_for("snapshot_taken");
+        assert_eq!(second["replaced"], serde_json::json!([first]));
+        play(&fx, ID, "two");
+        assert_eq!(d.wait_for("snapshot_skipped")["reason"], "unchanged");
+        let (code, seen) = d.stop();
+        assert_eq!(code, 0);
+        let names: Vec<_> = seen.iter().map(|v| v["event"].as_str().unwrap()).collect();
+        let session = |end| ["game_started", "game_stopped", end];
+        let mut want = vec!["ready", "games"];
+        want.extend(session("snapshot_taken"));
+        want.extend(session("snapshot_taken"));
+        want.extend(session("snapshot_skipped"));
+        want.push("stopped");
+        assert_eq!(names, want);
+
+        assert_eq!(exit_snapshots(&fx), [second["snapshot"].as_str().unwrap()]);
+        fx.put(".local/share/wq/s", "broken");
+        let id = second["snapshot"].as_str().unwrap();
+        // No assertion needed any more: the process watcher knows it is closed.
+        fx.run(0, &["restore", "watch-quest", id]);
+        let now = fs::read_to_string(fx.home.join(".local/share/wq/s")).unwrap();
+        assert_eq!(now, "two\n");
+    }
+
+    #[test]
+    fn running_game_is_detected_by_every_command() {
+        const ID: u32 = 4_100_001_002;
+        let fx = watched(ID);
+        let id = fx.run(0, &["snapshot", "watch-quest"])["snapshot"].as_str().unwrap().to_owned();
+        let mut c = Command::new("sleep");
+        c.arg("60").env("SteamGameId", ID.to_string());
+        let mut game = spawn_child(&fx, c, false);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        fx.run(10, &["snapshot", "watch-quest", "--assume-not-running"]);
+        fx.run(10, &["restore", "watch-quest", &id, "--assume-not-running"]);
+        game.kill().unwrap();
+        game.wait().unwrap();
+        fx.run(0, &["restore", "watch-quest", &id]);
+    }
+
+    #[test]
+    fn daemon_is_single_instance() {
+        let fx = watched(4_100_001_003);
+        let mut d = Daemon::start(&fx);
+        d.wait_for("ready");
+        let v = fx.run(1, &["watch"]);
+        assert_eq!((&v["event"], &v["kind"]), (&"fatal".into(), &"locked".into()));
+        assert_eq!(d.stop().0, 0);
+    }
+
+    /// Asked to stop between a game's exit and its snapshot: still taken.
+    #[test]
+    fn daemon_finishes_a_settling_game_on_sigterm() {
+        const ID: u32 = 4_100_001_004;
+        let fx = watched(ID);
+        let mut d = Daemon::start(&fx);
+        d.wait_for("games");
+        let mut c = Command::new("sleep");
+        c.arg("60").env("SteamAppId", ID.to_string());
+        let mut game = spawn_child(&fx, c, false);
+        d.wait_for("game_started");
+        game.kill().unwrap();
+        game.wait().unwrap();
+        assert!(d.stop().1.iter().any(|v| v["event"] == "snapshot_taken"));
+        assert_eq!(exit_snapshots(&fx).len(), 1);
+    }
+
+    /// The plugin died: make room for the next one.
+    #[test]
+    fn daemon_ends_when_nobody_reads() {
+        let fx = watched(4_100_001_005);
+        let mut d = Daemon::start(&fx);
+        d.wait_for("games");
+        drop(std::mem::replace(&mut d.lines, std::sync::mpsc::channel().1));
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while d.child.try_wait().unwrap().is_none() {
+            assert!(std::time::Instant::now() < end);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(d.child.wait().unwrap().code(), Some(0));
+    }
+
+    /// A store that cannot be written must not end the daemon.
+    #[test]
+    fn daemon_survives_a_failed_snapshot() {
+        const ID: u32 = 4_100_001_006;
+        let fx = watched(ID);
+        let mut d = Daemon::start(&fx);
+        d.wait_for("games");
+        let (store, away) = (fx.root.join("store"), fx.root.join("away"));
+        fs::rename(&store, &away).unwrap();
+        fs::create_dir(&store).unwrap();
+        play(&fx, ID, "one");
+        let e = d.wait_for("error");
+        assert_eq!((&e["scope"], &e["kind"]), (&"snapshot".into(), &"offline".into()));
+        fs::remove_dir(&store).unwrap();
+        fs::rename(&away, &store).unwrap();
+        play(&fx, ID, "two");
+        d.wait_for("snapshot_taken");
+        assert_eq!(d.stop().0, 0);
+        assert_eq!(exit_snapshots(&fx).len(), 1);
+    }
 }

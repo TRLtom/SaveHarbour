@@ -403,15 +403,19 @@ fn second_instance_is_fatal_missing_store_is_not() {
     let procs = Arc::new(Procs::default());
     let faults = Arc::new(FaultAt::new());
     let engine = Engine::open(options(dir.path(), &procs, &faults)).unwrap();
-    let mut second = EngineTaker::new(|| Engine::open(options(dir.path(), &procs, &faults)));
+    let mut second =
+        EngineTaker::new(|| Engine::open(options(dir.path(), &procs, &faults)), || None);
     assert!(matches!(second.start(&mut vec![]), Err(Error::Locked(_))));
     drop(engine);
 
     let up = RefCell::new(false);
-    let mut t = EngineTaker::new(|| match *up.borrow() {
-        true => Engine::open(options(dir.path(), &procs, &faults)),
-        false => Err(Error::Offline("card".into())),
-    });
+    let mut t = EngineTaker::new(
+        || match *up.borrow() {
+            true => Engine::open(options(dir.path(), &procs, &faults)),
+            false => Err(Error::Offline("card".into())),
+        },
+        || None,
+    );
     let mut notices = vec![];
     t.start(&mut notices).unwrap();
     assert!(matches!(&notices[..], [Event::Error { scope: Scope::Store, .. }]));
@@ -501,7 +505,7 @@ proptest! {
         let taken = Rc::new(RefCell::new(vec![]));
         let (p, f, d) = (procs.clone(), faults.clone(), dir.path().to_owned());
         let taker = Checked {
-            inner: EngineTaker::new(move || Engine::open(options(&d, &p, &f))),
+            inner: EngineTaker::new(move || Engine::open(options(&d, &p, &f)), || None),
             procs: procs.clone(),
             dir: dir.path().to_owned(),
             taken: taken.clone(),

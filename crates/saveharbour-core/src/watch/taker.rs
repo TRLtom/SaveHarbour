@@ -26,16 +26,22 @@ pub trait Taker {
 }
 
 /// [`Taker`] over a real engine. Holds the engine lock while the store is open.
-pub struct EngineTaker<F> {
+pub struct EngineTaker<F, R> {
     open: F,
+    manifest_rev: R,
     engine: Option<Engine>,
     cleaned: Option<Instant>,
 }
 
-impl<F: FnMut() -> Result<Engine>> EngineTaker<F> {
-    /// `open` is called whenever there is no open engine.
-    pub fn new(open: F) -> Self {
-        Self { open, engine: None, cleaned: None }
+impl<F, R> EngineTaker<F, R>
+where
+    F: FnMut() -> Result<Engine>,
+    R: Fn() -> Option<String>,
+{
+    /// `open` is called whenever there is no open engine; `manifest_rev` names
+    /// the manifest of the latest discovery.
+    pub fn new(open: F, manifest_rev: R) -> Self {
+        Self { open, manifest_rev, engine: None, cleaned: None }
     }
 
     /// Open the engine now. Being the second instance, or root, is fatal and
@@ -81,9 +87,15 @@ impl<F: FnMut() -> Result<Engine>> EngineTaker<F> {
     }
 }
 
-impl<F: FnMut() -> Result<Engine>> Taker for EngineTaker<F> {
+impl<F, R> Taker for EngineTaker<F, R>
+where
+    F: FnMut() -> Result<Engine>,
+    R: Fn() -> Option<String>,
+{
     fn take(&mut self, set: &SaveSet, notices: &mut Vec<Event>) -> Result<Outcome> {
+        let rev = (self.manifest_rev)();
         let engine = self.ensure(notices)?;
+        engine.set_manifest_rev(rev);
         let recovered = match engine.recover(&set.game_id) {
             Err(Error::RecoveryPending { cause, .. })
                 if matches!(*cause, Error::GameRunning { .. }) =>

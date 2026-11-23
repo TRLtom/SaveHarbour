@@ -49,6 +49,14 @@ pub enum Command {
         #[command(flatten)]
         idle: IdleArgs,
     },
+    /// Back up games automatically when they exit. Runs until it is stopped.
+    ///
+    /// Keeps one automatic snapshot per game. With --json, prints one event per
+    /// line (docs/events.md).
+    Watch {
+        /// Only these games (ids or titles) instead of all.
+        games: Vec<String>,
+    },
     /// List snapshots, oldest first.
     List {
         /// Game id.

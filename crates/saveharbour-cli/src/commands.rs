@@ -35,6 +35,10 @@ pub fn run(mut args: Cli) -> Result<Output> {
     match args.command {
         Command::Scan { offline, refresh, all } => scan(&mut app, offline, refresh, all),
         Command::Snapshot { game, idle } => snapshot(&mut app, &game, idle.assume_not_running),
+        Command::Watch { games } => {
+            crate::watch::watch(app, games, args.json)?;
+            Output::ok("", Value::Null)
+        }
         Command::List { game } => list(&app, game.as_deref()),
         Command::Restore { game, snapshot, dry_run, idle } => {
             restore(&mut app, &game, &snapshot, dry_run, idle.assume_not_running)
