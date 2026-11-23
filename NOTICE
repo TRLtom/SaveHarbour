@@ -1,0 +1,9 @@
+SaveSync engine
+Copyright (c) 2026 Tom Lapham
+
+Save-path placeholder semantics (<base>, <winAppData>, <storeUserId>, ...) and
+the manifest format follow Ludusavi (https://github.com/mtkennerly/ludusavi),
+MIT licence, Copyright (c) Matthew T. Kennerly.
+
+The Ludusavi manifest (https://github.com/mtkennerly/ludusavi-manifest) is
+fetched at run time. No part of its data is distributed with this repository.

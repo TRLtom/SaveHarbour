@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/savesync-core", "crates/savesync-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.89" # std::fs::File::try_lock
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[profile.release]
+lto = "thin"
