@@ -10,5 +10,29 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Network access for the one permitted fetch: the Ludusavi manifest.
+fetch = ["dep:ureq"]
+
 [dependencies]
+blake3 = "1"
+dirs = "7"
+glob = "0.3" # pattern matching only, one path component at a time
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+sha2 = "0.11"
 thiserror = "2"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+toml = "1"
+toml_edit = { version = "0.25", features = ["serde"] }
+ulid = "3"
+ureq = { version = "3", optional = true }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+atomicwrites = "0.4" # MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH) without unsafe here
+
+[dev-dependencies]
+tempfile = "3"

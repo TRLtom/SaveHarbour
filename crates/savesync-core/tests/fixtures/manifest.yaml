@@ -1,0 +1,38 @@
+# Hand-written for tests; not copied from the Ludusavi manifest.
+Proton Quest:
+  files:
+    <winAppData>/PQ/saves:
+      tags: [save]
+      when: [{os: windows}]
+    <winAppData>/PQ/settings.ini:
+      tags: [config]
+      when: [{os: windows}]
+    <base>/slots/*.sav:
+      tags: [save]
+  installDir: {ProtonQuest: {}}
+  steam: {id: 1001}
+Native Nights:
+  files:
+    <xdgData>/nn/*.dat: {tags: [save], when: [{os: linux}]}
+    <home>: {tags: [save]}
+    <home>/../evil: {tags: [save]}
+  cloud: {steam: true}
+  steam: {id: 1002}
+Epic Saga:
+  files:
+    <winLocalAppData>/Saga/<storeUserId>/slot.sav: {tags: [save], when: [{os: windows}]}
+  registry:
+    HKEY_CURRENT_USER/Software/Saga: {tags: [save]}
+GOG Tale:
+  files:
+    <winDocuments>/Tale/**/*.tale: {tags: [save]}
+  gog: {id: 2001}
+Old GOG Tale: {alias: GOG Tale}
+Shortcut Game:
+  files:
+    <winDocuments>/SC: {tags: [save]}
+Lutris Legend:
+  files:
+    <winPublic>/LL/save.bin: {tags: [save]}
+Clash!: {}
+Clash?: {}
