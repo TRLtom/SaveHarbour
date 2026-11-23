@@ -540,3 +540,60 @@ proptest! {
         prop_assert_eq!(snapshots(&dir.path().join("store")).len(), 1);
     }
 }
+
+/// `docs/events.md` is a contract: its examples are exactly what is printed.
+#[test]
+fn documented_schema() {
+    let g = || GameRef { game: "tunic".into(), title: "TUNIC".into() };
+    let events = [
+        Event::Ready { version: "0.1.0".into(), pid: 4242 },
+        Event::Games {
+            watched: vec![g()],
+            unwatched: vec![Unwatched {
+                game: GameRef { game: "hades-ii".into(), title: "Hades II".into() },
+                reason: Why::SteamCloud,
+            }],
+            warnings: vec!["/run/media/deck/SD: Steam library is offline".into()],
+        },
+        Event::GameStarted { game: g() },
+        Event::GameStopped { game: g() },
+        Event::SnapshotTaken {
+            game: g(),
+            snapshot: "01JDB".into(),
+            files: 3,
+            bytes: 40960,
+            replaced: vec!["01JDA".into()],
+            skipped: vec![],
+        },
+        Event::SnapshotSkipped { game: g(), reason: Skip::Unchanged },
+        Event::error(
+            Scope::Snapshot,
+            Some("tunic"),
+            &Error::Offline("/run/media/deck/SD/saves".into()),
+        ),
+        Event::Recovered {
+            game: "tunic".into(),
+            result: saveharbour_core::restore::Recovery::RolledBack {
+                preserved_as: Some("01JDC".into()),
+            },
+        },
+        Event::Heartbeat { running: vec!["tunic".into()] },
+        Event::Stopped { reason: "signal".into() },
+    ];
+    let doc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/events.md");
+    let doc = std::fs::read_to_string(doc).unwrap();
+    let examples: Vec<serde_json::Value> = doc
+        .split("```json")
+        .skip(1)
+        .flat_map(|b| b.split("```").next().unwrap().trim().lines())
+        .map(|l| {
+            let mut v: serde_json::Value = serde_json::from_str(l).unwrap();
+            let o = v.as_object_mut().unwrap();
+            assert_eq!(o.remove("v").unwrap(), SCHEMA);
+            assert!(o.remove("time").is_some());
+            v
+        })
+        .collect();
+    let real: Vec<_> = events.iter().map(|e| serde_json::to_value(e).unwrap()).collect();
+    assert_eq!(examples, real);
+}

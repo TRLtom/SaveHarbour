@@ -21,18 +21,24 @@ the Ludusavi manifest download by `scan` (skip it with `scan --offline`).
 
 ```sh
 saveharbour scan
-saveharbour snapshot hades-ii --assume-not-running
+saveharbour watch                    # back up games when they exit
+saveharbour snapshot hades-ii
 saveharbour list hades-ii
 saveharbour restore hades-ii <snapshot> --dry-run
-saveharbour restore hades-ii <snapshot> --assume-not-running
+saveharbour restore hades-ii <snapshot>
 saveharbour verify
 saveharbour gc --dry-run
 saveharbour override new --name "My Game" "~/games/my game/saves"
 ```
 
-Process detection is not built yet, so the engine treats every game as possibly
-running; `--assume-not-running` is your confirmation that it is closed. Every
-command takes `--json`.
+`watch` needs no configuration. It keeps one automatic snapshot per game; stop it
+with Ctrl-C or SIGTERM. While it runs it holds the engine lock, so stop it before
+`snapshot`, `restore` or `list`. Run `scan` once first to fetch the game list.
+
+Running games are recognised from their processes and never touched. For games
+without an install the engine knows of (custom games) it cannot tell, and
+`--assume-not-running` is your confirmation that the game is closed. Every command
+takes `--json`; `watch` then prints [events](docs/events.md).
 
 Exit codes: 0 ok, 1 other, 2 usage/not found, 10 game running or unknown,
 30 integrity, 40 disk space.
@@ -43,7 +49,8 @@ Exit codes: 0 ok, 1 other, 2 usage/not found, 10 game running or unknown,
 2. `store/`: blobs, snapshots, GC
 3. `restore/`: `mod.rs` (sequence), `apply.rs`, `live.rs`, `recover.rs`
 4. `engine.rs`: lock, recovery first, public API
-5. `resolve/`, `discovery/`, `manifest/`: read-only
+5. `watch/`: daemon; `platform/detect.rs`: is a game running?
+6. `resolve/`, `discovery/`, `manifest/`: read-only
 
 ## Safety invariants and their tests
 
@@ -52,7 +59,7 @@ Exit codes: 0 ok, 1 other, 2 usage/not found, 10 game running or unknown,
 | Invariant | Tests |
 |---|---|
 | S1 atomic writes | `fsx.rs` unit test; core `s5_*`, `random_crashes_never_mix_states` |
-| S2 hands off running games | core `s2_*` (four tests); cli `exit_codes` |
+| S2 hands off running games | core `s2_*` (four tests), `process.rs`, `never_while_running_*`; cli `exit_codes`, `running_game_is_detected_*` |
 | S3 reversible | core `s3_*`, `round_trip_is_identity`; cli `read_only_store_aborts_restore` |
 | S4 no unrecorded deletion | core `s4_*`, `s5_crash_at_every_step_*` |
 | S5 crash recovery | core `s5_*` (crash at every step, and again during recovery), `transient_failure_*`, `persistent_failures_*`; cli `killed_restore_recovers_on_next_start` |
@@ -66,8 +73,9 @@ Exit codes: 0 ok, 1 other, 2 usage/not found, 10 game running or unknown,
 
 Limits of these tests: crashes are simulated as process death (in-process, and a
 real `abort()` in the CLI tests), not power loss. Disk-full and permission errors
-are mostly injected at the write seam. S2 is checked against a fake detector and
-the engine's own write log, not fanotify/ETW. Two S12 tests do their real work
+are mostly injected at the write seam. S2 is checked against fake and
+real Linux processes and the engine's own write log, not fanotify/ETW. The Windows
+process listing is tested with a real process on Windows only. Two S12 tests do their real work
 only when the suite runs as root.
 
 Judgement calls are in [DEVIATIONS.md](DEVIATIONS.md).
