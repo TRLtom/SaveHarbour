@@ -1,0 +1,123 @@
+//! Takes the snapshots, reopening the store when it was unavailable.
+
+use super::event::{Event, Scope, paths};
+use super::{GameRef, Skip};
+use crate::engine::{Engine, ExitSnapshot};
+use crate::error::{Error, Result};
+use crate::model::SaveSet;
+use crate::store::Retention;
+use std::time::{Duration, Instant};
+
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(24 * 3600);
+
+/// What became of an exit.
+#[derive(Debug)]
+pub enum Outcome {
+    /// Handled; tell the user.
+    Report(Event),
+    /// The game may be running again.
+    Busy,
+}
+
+/// Snapshot boundary of the daemon. `notices` receives whatever else happened.
+pub trait Taker {
+    /// Snapshot a game that has exited.
+    fn take(&mut self, set: &SaveSet, notices: &mut Vec<Event>) -> Result<Outcome>;
+}
+
+/// [`Taker`] over a real engine. Holds the engine lock while the store is open.
+pub struct EngineTaker<F> {
+    open: F,
+    engine: Option<Engine>,
+    cleaned: Option<Instant>,
+}
+
+impl<F: FnMut() -> Result<Engine>> EngineTaker<F> {
+    /// `open` is called whenever there is no open engine.
+    pub fn new(open: F) -> Self {
+        Self { open, engine: None, cleaned: None }
+    }
+
+    /// Open the engine now. Being the second instance, or root, is fatal and
+    /// returned; anything else (say, a missing SD card) may pass, and is tried
+    /// again for the next snapshot.
+    pub fn start(&mut self, notices: &mut Vec<Event>) -> Result<()> {
+        match self.ensure(notices) {
+            Err(e @ (Error::Locked(_) | Error::RunningAsRoot)) => Err(e),
+            Err(e) => {
+                notices.push(Event::error(Scope::Store, None, &e));
+                Ok(())
+            }
+            Ok(_) => Ok(()),
+        }
+    }
+
+    fn ensure(&mut self, notices: &mut Vec<Event>) -> Result<&mut Engine> {
+        let engine = match self.engine.take() {
+            Some(e) => e,
+            None => {
+                let e = (self.open)()?;
+                for (game, r) in e.recovered() {
+                    notices.push(match r {
+                        Ok(r) => Event::Recovered { game: game.clone(), result: r.clone() },
+                        Err(e) => Event::error(Scope::Recovery, Some(game), e),
+                    });
+                }
+                e
+            }
+        };
+        Ok(self.engine.insert(engine))
+    }
+
+    fn clean_up(&mut self, notices: &mut Vec<Event>) {
+        if self.cleaned.is_some_and(|t| t.elapsed() < CLEANUP_INTERVAL) {
+            return;
+        }
+        self.cleaned = Some(Instant::now());
+        // Only unreferenced blobs: replaced snapshots are already gone.
+        if let Some(Err(e)) = self.engine.as_ref().map(|e| e.gc(Retention::KeepAll, false)) {
+            notices.push(Event::error(Scope::Cleanup, None, &e));
+        }
+    }
+}
+
+impl<F: FnMut() -> Result<Engine>> Taker for EngineTaker<F> {
+    fn take(&mut self, set: &SaveSet, notices: &mut Vec<Event>) -> Result<Outcome> {
+        let engine = self.ensure(notices)?;
+        let recovered = match engine.recover(&set.game_id) {
+            Err(Error::RecoveryPending { cause, .. })
+                if matches!(*cause, Error::GameRunning { .. }) =>
+            {
+                return Ok(Outcome::Busy);
+            }
+            r => r?,
+        };
+        if let Some(result) = recovered {
+            notices.push(Event::Recovered { game: set.game_id.clone(), result });
+        }
+        let game = GameRef { game: set.game_id.clone(), title: set.title.clone() };
+        let skip = |reason| Event::SnapshotSkipped { game: game.clone(), reason };
+        let event = match engine.snapshot_on_exit(set) {
+            Err(Error::GameRunning { .. }) => return Ok(Outcome::Busy),
+            Err(e) => return Err(e),
+            Ok(ExitSnapshot::Unchanged { .. }) => skip(Skip::Unchanged),
+            Ok(ExitSnapshot::NoSaves) => skip(Skip::NoSaves),
+            Ok(ExitSnapshot::Taken { captured, replaced }) => {
+                let replaced = replaced.unwrap_or_else(|e| {
+                    notices.push(Event::error(Scope::Cleanup, Some(&set.game_id), &e));
+                    Vec::new()
+                });
+                self.clean_up(notices);
+                Event::SnapshotTaken {
+                    game,
+                    files: captured.snapshot.files.len(),
+                    bytes: captured.snapshot.total_size(),
+                    snapshot: captured.snapshot.id,
+                    replaced,
+                    skipped: paths(&captured.scan.skipped),
+                }
+            }
+        };
+        Ok(Outcome::Report(event))
+    }
+}

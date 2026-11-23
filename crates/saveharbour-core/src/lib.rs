@@ -19,6 +19,7 @@ pub mod resolve;
 pub mod restore;
 pub mod seam;
 pub mod store;
+pub mod watch;
 
 pub use capture::{Captured, capture};
 pub use error::{Error, Result};
