@@ -1,6 +1,6 @@
 [package]
-name = "savesync-core"
-description = "SaveSync engine: save discovery, snapshot store and crash-safe restore"
+name = "saveharbour-core"
+description = "SaveHarbour engine: save discovery, snapshot store and crash-safe restore"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

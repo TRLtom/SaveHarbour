@@ -12,9 +12,9 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 /// Prefix of every temp file the engine creates.
-pub const TMP_PREFIX: &str = ".savesync-tmp-";
+pub const TMP_PREFIX: &str = ".saveharbour-tmp-";
 /// Prefix of every staging directory the engine creates.
-pub const STAGING_PREFIX: &str = ".savesync-staging-";
+pub const STAGING_PREFIX: &str = ".saveharbour-staging-";
 
 /// Whether a file or directory name belongs to the engine and is never a save.
 pub fn is_engine_name(name: &str) -> bool {

@@ -1,8 +1,8 @@
 //! Manifest parsing, acceptance and offline cache. No network.
 
-use savesync_core::fsx::Fsx;
-use savesync_core::manifest::*;
-use savesync_core::{Error, Result};
+use saveharbour_core::fsx::Fsx;
+use saveharbour_core::manifest::*;
+use saveharbour_core::{Error, Result};
 use std::cell::{Cell, RefCell};
 use time::macros::datetime;
 
@@ -127,11 +127,11 @@ fn corrupt_cache_is_detected_and_heals() {
 }
 
 /// Out-of-band check against a real manifest:
-/// `SAVESYNC_REAL_MANIFEST=path cargo test -- --ignored real_manifest`
+/// `SAVEHARBOUR_REAL_MANIFEST=path cargo test -- --ignored real_manifest`
 #[test]
 #[ignore = "needs a downloaded manifest"]
 fn real_manifest_parses() {
-    let path = std::env::var("SAVESYNC_REAL_MANIFEST").unwrap();
+    let path = std::env::var("SAVEHARBOUR_REAL_MANIFEST").unwrap();
     let m = Manifest::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert!(m.len() > 50_000, "{}", m.len());
     assert!(m.by_title("Celeste").is_some());

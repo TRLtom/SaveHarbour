@@ -90,7 +90,7 @@ impl Store {
                 });
                 if used {
                     return Err(Error::Invalid(format!(
-                        "{} is not empty and is not a SaveSync store",
+                        "{} is not empty and is not a SaveHarbour store",
                         root.display()
                     )));
                 }
@@ -98,7 +98,7 @@ impl Store {
                 let created_at = created_at
                     .format(&time::format_description::well_known::Rfc3339)
                     .map_err(|e| Error::parse("clock", e))?;
-                let created_by = format!("savesync {}", env!("CARGO_PKG_VERSION"));
+                let created_by = format!("saveharbour {}", env!("CARGO_PKG_VERSION"));
                 store.write_json(
                     Site::State,
                     &path,

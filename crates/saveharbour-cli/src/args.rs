@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 /// Back up and restore game saves.
 #[derive(Parser)]
-#[command(name = "savesync", version)]
+#[command(name = "saveharbour", version)]
 pub struct Cli {
     /// Machine-readable output on stdout.
     #[arg(long, global = true)]

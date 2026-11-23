@@ -172,7 +172,7 @@ fn take_lock(state: &Path) -> Result<File> {
     match f.try_lock() {
         Ok(()) => Ok(f),
         Err(TryLockError::WouldBlock) => {
-            Err(Error::Locked("another SaveSync process is running".into()))
+            Err(Error::Locked("another SaveHarbour process is running".into()))
         }
         Err(TryLockError::Error(e)) => Err(e).at(&path),
     }

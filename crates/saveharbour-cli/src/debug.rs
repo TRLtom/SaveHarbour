@@ -1,7 +1,7 @@
 //! Test-only switches (SCOPE §13). Not compiled into release builds.
 
 use clap::Args;
-use savesync_core::seam::{FaultHook, Point};
+use saveharbour_core::seam::{FaultHook, Point};
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

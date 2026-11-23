@@ -2,14 +2,16 @@
 
 use crate::args::{Cli, GameArgs};
 use anyhow::{Context, Result};
-use savesync_core::Error;
-use savesync_core::config::Config;
-use savesync_core::discovery::{Candidate, Discovery, discover};
-use savesync_core::engine::{Engine, Options};
-use savesync_core::fsx::Fsx;
-use savesync_core::manifest::{DEFAULT_REV, HttpFetcher, Manifest, ManifestCache};
-use savesync_core::platform::{FakeDetector, Host, RealSystem, RunState, RunningDetector, System};
-use savesync_core::seam::{Clock, SystemClock};
+use saveharbour_core::Error;
+use saveharbour_core::config::Config;
+use saveharbour_core::discovery::{Candidate, Discovery, discover};
+use saveharbour_core::engine::{Engine, Options};
+use saveharbour_core::fsx::Fsx;
+use saveharbour_core::manifest::{DEFAULT_REV, HttpFetcher, Manifest, ManifestCache};
+use saveharbour_core::platform::{
+    FakeDetector, Host, RealSystem, RunState, RunningDetector, System,
+};
+use saveharbour_core::seam::{Clock, SystemClock};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -34,7 +36,7 @@ impl App {
             return Err(Error::RunningAsRoot.into());
         }
         let host = Host::detect().context("no home directory")?;
-        let name = if cfg!(windows) { "SaveSync" } else { "savesync" };
+        let name = if cfg!(windows) { "SaveHarbour" } else { "saveharbour" };
         let dir = |d: Option<PathBuf>| d.map(|d| d.join(name)).context("no user directories");
         let config_path = match args.config.take() {
             Some(p) => p,

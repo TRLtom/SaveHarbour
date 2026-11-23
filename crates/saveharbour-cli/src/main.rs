@@ -1,4 +1,4 @@
-//! `savesync` command line interface. Thin: all logic is in `savesync-core`.
+//! `saveharbour` command line interface. Thin: all logic is in `saveharbour-core`.
 
 mod app;
 mod args;
@@ -7,7 +7,7 @@ mod commands;
 mod debug;
 
 use clap::Parser;
-use savesync_core::Error;
+use saveharbour_core::Error;
 use serde_json::json;
 use std::process::ExitCode;
 

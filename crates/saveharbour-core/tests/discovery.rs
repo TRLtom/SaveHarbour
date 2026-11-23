@@ -1,12 +1,12 @@
 //! Launcher discovery and resolving against fixture directory trees.
 
-use savesync_core::config::{Config, GameOverride, new_custom_id};
-use savesync_core::discovery::{Candidate, Discovery, discover};
-use savesync_core::fsx::Fsx;
-use savesync_core::manifest::Manifest;
-use savesync_core::model::{Launcher, Os};
-use savesync_core::platform::{Host, WinDirs};
-use savesync_core::{Error, resolve};
+use saveharbour_core::config::{Config, GameOverride, new_custom_id};
+use saveharbour_core::discovery::{Candidate, Discovery, discover};
+use saveharbour_core::fsx::Fsx;
+use saveharbour_core::manifest::Manifest;
+use saveharbour_core::model::{Launcher, Os};
+use saveharbour_core::platform::{Host, WinDirs};
+use saveharbour_core::{Error, resolve};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -381,7 +381,7 @@ fn symlinks_are_reported_never_followed() {
     fx.put("g/real", "x");
     std::os::unix::fs::symlink(&outside, fx.home().join("g/link")).unwrap();
     std::os::unix::fs::symlink(outside.parent().unwrap(), fx.home().join("g/dir")).unwrap();
-    fx.put("g/.savesync-staging-1/x", "engine leftovers are not saves");
+    fx.put("g/.saveharbour-staging-1/x", "engine leftovers are not saves");
     let over = GameOverride {
         name: Some("G".into()),
         paths: vec!["<home>/g".into()],

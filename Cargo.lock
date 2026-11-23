@@ -903,13 +903,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
-name = "savesync-cli"
+name = "saveharbour-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
  "dirs",
- "savesync-core",
+ "saveharbour-core",
  "serde",
  "serde_json",
  "tempfile",
@@ -917,7 +917,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "savesync-core"
+name = "saveharbour-core"
 version = "0.1.0"
 dependencies = [
  "atomicwrites",

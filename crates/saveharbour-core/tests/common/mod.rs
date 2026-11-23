@@ -2,8 +2,8 @@
 #![allow(dead_code)]
 
 use proptest::prelude::*;
-use savesync_core::model::*;
-use savesync_core::seam::{Clock, FaultHook, Point};
+use saveharbour_core::model::*;
+use saveharbour_core::seam::{Clock, FaultHook, Point};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;

@@ -5,7 +5,7 @@ differ. Each line: the call, then why.
 
 ## Brief vs scope
 
-- **Two crates, not nine.** The brief asks for `savesync-core` + `savesync-cli`; §15's crates are modules of core. Boundaries are enforced by `tests/architecture.rs` (text search) and module privacy instead of crate visibility.
+- **Two crates, not nine.** The brief asks for `saveharbour-core` + `saveharbour-cli`; §15's crates are modules of core. Boundaries are enforced by `tests/architecture.rs` (text search) and module privacy instead of crate visibility.
 - **Manifest pinned to a commit, refreshed at most weekly.** The brief says pin, §8 says latest. `DEFAULT_REV` is a commit, `[manifest] rev` changes it, the ETag / ≥95% / full-parse rules of §8 apply. Consequence: new games need a new pin.
 - **Only `scan` uses the network** (`--offline` disables it). Every other command uses the cache.
 - **CLI names follow the brief** (`snapshot`, `list`, `override`), not §13 (`backup`, `history`, `games`).

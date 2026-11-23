@@ -17,7 +17,7 @@ impl Fetcher for HttpFetcher {
             .https_only(true)
             .build()
             .into();
-        let mut req = agent.get(url).header("User-Agent", "savesync");
+        let mut req = agent.get(url).header("User-Agent", "saveharbour");
         if let Some(tag) = etag {
             req = req.header("If-None-Match", tag);
         }

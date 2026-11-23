@@ -37,9 +37,9 @@ impl Fx {
         let home = root.join("home");
         fs::create_dir(&home).unwrap();
         fs::write(root.join("manifest.yaml"), MANIFEST).unwrap();
-        let name = if cfg!(windows) { "savesync.exe" } else { "savesync" };
+        let name = if cfg!(windows) { "saveharbour.exe" } else { "saveharbour" };
         let bin = root.join(name);
-        fs::copy(env!("CARGO_BIN_EXE_savesync"), &bin).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_saveharbour"), &bin).unwrap();
         Self { root, home, bin, as_root: running_as_root(dir.path()), _dir: dir }
     }
 

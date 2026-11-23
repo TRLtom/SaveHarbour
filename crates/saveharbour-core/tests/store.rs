@@ -3,10 +3,10 @@
 mod common;
 use common::*;
 use proptest::prelude::*;
-use savesync_core::fsx::Fsx;
-use savesync_core::model::*;
-use savesync_core::store::*;
-use savesync_core::{Error, capture};
+use saveharbour_core::fsx::Fsx;
+use saveharbour_core::model::*;
+use saveharbour_core::store::*;
+use saveharbour_core::{Error, capture};
 use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;

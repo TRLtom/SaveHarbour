@@ -1,4 +1,4 @@
-//! SaveSync engine: save discovery, snapshot store and crash-safe restore.
+//! SaveHarbour engine: save discovery, snapshot store and crash-safe restore.
 //!
 //! Module boundaries (SCOPE §15), checked by `tests/architecture.rs`:
 //! - only [`fsx`] mutates the filesystem;

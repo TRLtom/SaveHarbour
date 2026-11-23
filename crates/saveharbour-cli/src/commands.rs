@@ -3,12 +3,12 @@
 use crate::app::App;
 use crate::args::{Cli, Command, GameArgs, Override, Policy};
 use anyhow::{Context, Result};
-use savesync_core::Error;
-use savesync_core::config::{GameOverride, new_custom_id};
-use savesync_core::engine::Engine;
-use savesync_core::fsx::Fsx;
-use savesync_core::model::{Snapshot, Trigger};
-use savesync_core::store::Retention;
+use saveharbour_core::Error;
+use saveharbour_core::config::{GameOverride, new_custom_id};
+use saveharbour_core::engine::Engine;
+use saveharbour_core::fsx::Fsx;
+use saveharbour_core::model::{Snapshot, Trigger};
+use saveharbour_core::store::Retention;
 use serde_json::{Value, json};
 use std::fmt::Write;
 use time::format_description::well_known::Rfc3339;
@@ -184,7 +184,7 @@ fn restore(app: &mut App, game: &GameArgs, id: &str, dry: bool, idle: bool) -> R
         writeln!(text, "{:?}  {}", ch.kind, ch.path.display())?;
     }
     if let Some(p) = &pre {
-        writeln!(text, "Undo with: savesync restore {} {p}", c.set.game_id)?;
+        writeln!(text, "Undo with: saveharbour restore {} {p}", c.set.game_id)?;
     }
     Output::ok(
         text,

@@ -1,10 +1,10 @@
-# SaveSync engine
+# SaveHarbour engine
 
 Save-file discovery, snapshots and crash-safe restore for PC and handheld
 gaming. This repository is the open (MIT) engine plus a thin CLI.
 
-- `crates/savesync-core`: all logic
-- `crates/savesync-cli`: the `savesync` binary
+- `crates/saveharbour-core`: all logic
+- `crates/saveharbour-cli`: the `saveharbour` binary
 
 ## Build and test
 
@@ -20,14 +20,14 @@ the Ludusavi manifest download by `scan` (skip it with `scan --offline`).
 ## Use
 
 ```sh
-savesync scan
-savesync snapshot hades-ii --assume-not-running
-savesync list hades-ii
-savesync restore hades-ii <snapshot> --dry-run
-savesync restore hades-ii <snapshot> --assume-not-running
-savesync verify
-savesync gc --dry-run
-savesync override new --name "My Game" "~/games/my game/saves"
+saveharbour scan
+saveharbour snapshot hades-ii --assume-not-running
+saveharbour list hades-ii
+saveharbour restore hades-ii <snapshot> --dry-run
+saveharbour restore hades-ii <snapshot> --assume-not-running
+saveharbour verify
+saveharbour gc --dry-run
+saveharbour override new --name "My Game" "~/games/my game/saves"
 ```
 
 Process detection is not built yet, so the engine treats every game as possibly
@@ -47,7 +47,7 @@ Exit codes: 0 ok, 1 other, 2 usage/not found, 10 game running or unknown,
 
 ## Safety invariants and their tests
 
-`core` = `crates/savesync-core/tests`, `cli` = `crates/savesync-cli/tests/e2e.rs`.
+`core` = `crates/saveharbour-core/tests`, `cli` = `crates/saveharbour-cli/tests/e2e.rs`.
 
 | Invariant | Tests |
 |---|---|

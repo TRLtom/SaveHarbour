@@ -3,12 +3,12 @@
 mod common;
 use common::*;
 use proptest::prelude::*;
-use savesync_core::engine::{Engine, Options};
-use savesync_core::model::*;
-use savesync_core::platform::{FakeDetector, RunState, System};
-use savesync_core::restore::{ChangeKind, Recovery};
-use savesync_core::store::Retention;
-use savesync_core::{Error, Result};
+use saveharbour_core::engine::{Engine, Options};
+use saveharbour_core::model::*;
+use saveharbour_core::platform::{FakeDetector, RunState, System};
+use saveharbour_core::restore::{ChangeKind, Recovery};
+use saveharbour_core::store::Retention;
+use saveharbour_core::{Error, Result};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -91,13 +91,13 @@ impl Fx {
     }
     fn leftovers(&self) -> Vec<String> {
         let mut v: Vec<String> =
-            tree(&self.home).into_keys().filter(|k| k.contains(".savesync-")).collect();
+            tree(&self.home).into_keys().filter(|k| k.contains(".saveharbour-")).collect();
         v.extend(
             fs::read_dir(&self.home)
                 .unwrap()
                 .flatten()
                 .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.starts_with(".savesync-")),
+                .filter(|n| n.starts_with(".saveharbour-")),
         );
         v.extend(
             fs::read_dir(self.home.join("game"))
@@ -105,12 +105,15 @@ impl Fx {
                 .flatten()
                 .flatten()
                 .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.starts_with(".savesync-")),
+                .filter(|n| n.starts_with(".saveharbour-")),
         );
         v
     }
     fn journals(&self) -> usize {
-        tree(&self.state.join("journal")).keys().filter(|k| !k.contains(".savesync-tmp-")).count()
+        tree(&self.state.join("journal"))
+            .keys()
+            .filter(|k| !k.contains(".saveharbour-tmp-"))
+            .count()
     }
     /// Old state must be restorable from some snapshot.
     fn recoverable(&self, e: &Engine, want: &Tree) -> bool {
@@ -152,7 +155,7 @@ fn new_tree() -> Tree {
 
 /// S1: each live file is complete old or complete new content.
 fn assert_no_torn_files(t: &Tree, old: &Tree, new: &Tree, what: &str) {
-    for (k, v) in t.iter().filter(|(k, _)| !k.contains(".savesync-")) {
+    for (k, v) in t.iter().filter(|(k, _)| !k.contains(".saveharbour-")) {
         assert!(old.get(k) == Some(v) || new.get(k) == Some(v), "{what}: torn {k}: {v:?}");
     }
 }
@@ -391,8 +394,8 @@ fn s2_running_or_unknown_means_no_write_at_all() {
 #[test]
 fn s2_every_live_change_is_preceded_by_its_own_idle_check() {
     struct Watch(Arc<FakeDetector>, std::sync::Mutex<usize>, AtomicU64);
-    impl savesync_core::seam::FaultHook for Watch {
-        fn check(&self, p: savesync_core::seam::Point) -> io::Result<()> {
+    impl saveharbour_core::seam::FaultHook for Watch {
+        fn check(&self, p: saveharbour_core::seam::Point) -> io::Result<()> {
             let p = p.to_string();
             let mut last = self.1.lock().unwrap();
             if matches!(p.as_str(), "live.rename" | "live.mkdir" | "live.remove") {
@@ -454,7 +457,7 @@ fn foreign_content_found_during_recovery_is_preserved() {
         assert!(n < 200);
     }
     fs::write(fx.home.join("game/rep"), "progress made by the game").unwrap();
-    let mid = fx.now().into_iter().filter(|(k, _)| !k.contains(".savesync-")).collect::<Tree>();
+    let mid = fx.now().into_iter().filter(|(k, _)| !k.contains(".saveharbour-")).collect::<Tree>();
     drop(e);
     fx.games.start_at(None);
     let e = fx.open();
@@ -471,8 +474,8 @@ fn foreign_content_found_during_recovery_is_preserved() {
 #[test]
 fn concurrent_edit_aborts_and_keeps_the_edit() {
     struct EditOnJournal(PathBuf, Arc<FaultAt>);
-    impl savesync_core::seam::FaultHook for EditOnJournal {
-        fn check(&self, p: savesync_core::seam::Point) -> io::Result<()> {
+    impl saveharbour_core::seam::FaultHook for EditOnJournal {
+        fn check(&self, p: saveharbour_core::seam::Point) -> io::Result<()> {
             if p.to_string() == "staging.create" {
                 fs::write(&self.0, "edited").unwrap();
             }
