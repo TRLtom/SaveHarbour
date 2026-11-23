@@ -6,14 +6,50 @@ use crate::discovery::{Candidate, Discovery};
 use crate::error::{Error, Result};
 use crate::model::SaveSet;
 use crate::platform::{RunState, RunningDetector};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// What the daemon needs to know about a [`Candidate`]. Serialisable, so that
+/// discovery can run in a process of its own.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Listed {
+    /// Where its saves are.
+    pub set: SaveSet,
+    /// Excluded by the user, or by default because of Steam Cloud.
+    pub excluded: bool,
+    /// Steam Cloud already syncs it.
+    pub steam_cloud: bool,
+    /// Whether it has saves.
+    pub present: bool,
+}
+
+/// Result of a [`Catalog`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Listing {
+    /// Known installs.
+    pub installs: Vec<Listed>,
+    /// Problems worth showing.
+    pub warnings: Vec<String>,
+}
+
+impl From<Discovery> for Listing {
+    fn from(d: Discovery) -> Self {
+        let listed = |c: Candidate| Listed {
+            present: c.present(),
+            excluded: c.excluded,
+            steam_cloud: c.steam_cloud,
+            set: c.set,
+        };
+        Self { installs: d.candidates.into_iter().map(listed).collect(), warnings: d.warnings }
+    }
+}
+
 /// Finds games.
 pub trait Catalog {
     /// Look now. Read-only, no network.
-    fn discover(&mut self) -> Result<Discovery>;
+    fn discover(&mut self) -> Result<Listing>;
 }
 
 /// Delays. The defaults are SCOPE §12's.
@@ -71,14 +107,6 @@ struct Track {
     stopped: Duration,
 }
 
-/// What is kept of a [`Candidate`].
-struct Install {
-    set: SaveSet,
-    excluded: bool,
-    present: bool,
-    watchable: bool,
-}
-
 impl Track {
     fn game(&self) -> GameRef {
         GameRef { game: self.sets[0].game_id.clone(), title: self.title.clone() }
@@ -100,7 +128,7 @@ pub struct Daemon<C, T> {
     timing: Timing,
     wanted: Wanted,
     tracks: BTreeMap<String, Track>,
-    installs: Vec<Install>,
+    installs: Vec<Listed>,
     discovered: Option<Duration>,
     discovery_error: Option<String>,
     reported: Option<Event>,
@@ -236,7 +264,7 @@ impl<C: Catalog, T: Taker> Daemon<C, T> {
             };
         }
         let all: Vec<_> = self.installs.iter().filter(|c| c.set.game_id == id).collect();
-        let mut hits: Vec<_> = all.iter().filter(|c| !c.excluded && c.watchable).collect();
+        let mut hits: Vec<_> = all.iter().filter(|c| !c.excluded && self.watchable(c)).collect();
         if hits.is_empty() {
             return match all.iter().any(|c| c.excluded) {
                 false => Found::Error(Error::Offline(format!("the install of {id}"))),
@@ -256,6 +284,10 @@ impl<C: Catalog, T: Taker> Daemon<C, T> {
         }
     }
 
+    fn watchable(&self, c: &Listed) -> bool {
+        self.detector.can_watch(&c.set.hints)
+    }
+
     fn rediscover(&mut self, now: Duration, emit: &mut dyn FnMut(Event)) {
         self.discovered = Some(now);
         let d = match self.catalog.discover() {
@@ -271,7 +303,7 @@ impl<C: Catalog, T: Taker> Daemon<C, T> {
         };
         self.discovery_error = None;
         let (mut next, mut unwatched) = (BTreeMap::<String, Track>::new(), BTreeSet::new());
-        for c in &d.candidates {
+        for c in &d.installs {
             let (id, title) = (&c.set.game_id, &c.set.title);
             if !self.wanted.includes(&c.set) {
                 continue;
@@ -279,7 +311,7 @@ impl<C: Catalog, T: Taker> Daemon<C, T> {
             let why = match (c.excluded, c.steam_cloud) {
                 (true, true) => Some(Why::SteamCloud),
                 (true, false) => Some(Why::Excluded),
-                _ if !self.detector.can_watch(&c.set.hints) => Some(Why::NotDetectable),
+                _ if !self.watchable(c) => Some(Why::NotDetectable),
                 _ => None,
             };
             if let Some(reason) = why {
@@ -303,19 +335,13 @@ impl<C: Catalog, T: Taker> Daemon<C, T> {
         }
         unwatched.retain(|u| !next.contains_key(&u.game.game));
         for w in &self.wanted.0 {
-            if !d.candidates.iter().any(|c| names(w, &c.set)) {
+            if !d.installs.iter().any(|c| names(w, &c.set)) {
                 let game = GameRef { game: w.clone(), title: w.clone() };
                 unwatched.insert(Unwatched { game, reason: Why::NotFound });
             }
         }
         self.tracks = next;
-        let keep = |c: Candidate| Install {
-            watchable: self.detector.can_watch(&c.set.hints),
-            present: c.present(),
-            excluded: c.excluded,
-            set: c.set,
-        };
-        self.installs = d.candidates.into_iter().map(keep).collect();
+        self.installs = d.installs;
         let event = Event::Games {
             watched: self.tracks.values().map(Track::game).collect(),
             unwatched: unwatched.into_iter().collect(),

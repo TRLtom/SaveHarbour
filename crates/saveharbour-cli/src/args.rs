@@ -57,6 +57,9 @@ pub enum Command {
         /// Only these games (ids or titles) instead of all.
         games: Vec<String>,
     },
+    /// Part of `watch`.
+    #[command(hide = true)]
+    Discover,
     /// List snapshots, oldest first.
     List {
         /// Game id.

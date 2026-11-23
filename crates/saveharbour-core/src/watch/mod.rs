@@ -9,7 +9,7 @@ mod event;
 mod session;
 mod taker;
 
-pub use daemon::{Catalog, Daemon, Timing, Wanted};
+pub use daemon::{Catalog, Daemon, Listed, Listing, Timing, Wanted};
 pub use event::{Event, GameRef, SCHEMA, Scope, Skip, Unwatched, Why};
 pub use session::{Session, Step};
 pub use taker::{EngineTaker, Outcome, Taker};

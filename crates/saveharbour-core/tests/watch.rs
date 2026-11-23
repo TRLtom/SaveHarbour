@@ -3,7 +3,6 @@
 mod common;
 use common::*;
 use proptest::prelude::*;
-use saveharbour_core::discovery::{Candidate, Discovery};
 use saveharbour_core::engine::{Engine, Options};
 use saveharbour_core::model::*;
 use saveharbour_core::platform::{RunState, RunningDetector, System};
@@ -67,20 +66,19 @@ struct State {
 }
 
 impl Catalog for Games {
-    fn discover(&mut self) -> Result<Discovery> {
+    fn discover(&mut self) -> Result<Listing> {
         let mut s = self.0.borrow_mut();
         s.looked += 1;
         if s.fail {
             return Err(Error::Invalid("config".into()));
         }
-        let candidates = s.sets.iter().map(|(set, excluded, steam_cloud)| Candidate {
-            scan: scan(set),
+        let installs = s.sets.iter().map(|(set, excluded, steam_cloud)| Listed {
+            present: scan(set).is_ok_and(|s| !s.files.is_empty()),
             set: set.clone(),
             steam_cloud: *steam_cloud,
-            has_registry: false,
             excluded: *excluded,
         });
-        Ok(Discovery { candidates: candidates.collect(), warnings: vec![] })
+        Ok(Listing { installs: installs.collect(), warnings: vec![] })
     }
 }
 

@@ -14,7 +14,8 @@ use saveharbour_core::platform::{
 };
 use saveharbour_core::seam::{Clock, SystemClock};
 use saveharbour_core::watch::Timing;
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Resolved environment of one invocation.
@@ -155,10 +156,18 @@ impl App {
         Engine::open(o)
     }
 
-    /// Read the configuration again.
-    pub fn reload_config(&mut self) -> saveharbour_core::Result<()> {
-        self.config = Config::load(&self.config_path)?;
-        Ok(())
+    /// Global arguments that make another process of this program see the same.
+    pub fn forwarded_args(&self) -> Vec<OsString> {
+        let mut args: Vec<OsString> = Vec::new();
+        let mut add = |k: &str, v: &Path| args.extend([k.into(), v.as_os_str().to_owned()]);
+        add("--config", &self.config_path);
+        add("--state-dir", &self.state_dir);
+        add("--store", &self.store_dir);
+        #[cfg(debug_assertions)]
+        if let Some(p) = &self.debug.manifest_file {
+            add("--manifest-file", p);
+        }
+        args
     }
 
     /// The manifest used by the last discovery.

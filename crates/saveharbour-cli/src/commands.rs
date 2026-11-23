@@ -39,6 +39,11 @@ pub fn run(mut args: Cli) -> Result<Output> {
             crate::watch::watch(app, games, args.json)?;
             Output::ok("", Value::Null)
         }
+        Command::Discover => {
+            let listing = app.discover()?.into();
+            let found = crate::watch::Found { listing, manifest_rev: app.manifest_rev() };
+            Output::ok("", serde_json::to_value(found)?)
+        }
         Command::List { game } => list(&app, game.as_deref()),
         Command::Restore { game, snapshot, dry_run, idle } => {
             restore(&mut app, &game, &snapshot, dry_run, idle.assume_not_running)
