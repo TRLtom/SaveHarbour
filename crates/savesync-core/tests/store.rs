@@ -269,6 +269,20 @@ fn gc_never_deletes_blobs_of_an_uncommitted_snapshot() {
     assert_eq!(blob_files(&fx.root).len(), 1);
 }
 
+/// Dedupe hit on a blob that is already due for deletion, by a snapshot that is
+/// not committed yet.
+#[test]
+fn gc_spares_a_blob_reused_moments_ago() {
+    let fx = Fx::new();
+    fx.store.put_bytes(b"reused").unwrap();
+    fx.gc(Retention::Free);
+    fx.clock.advance(Duration::days(30));
+    fx.store.put_bytes(b"reused").unwrap();
+    assert!(fx.gc(Retention::Free).deleted_blobs.is_empty());
+    fx.clock.advance(Duration::days(3));
+    assert_eq!(fx.gc(Retention::Free).deleted_blobs.len(), 1);
+}
+
 #[test]
 fn gc_respects_lease_and_refcounts() {
     let fx = Fx::new();

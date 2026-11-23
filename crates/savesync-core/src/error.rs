@@ -67,12 +67,12 @@ pub enum Error {
     #[error("{} changed during the operation", .0.display())]
     Changed(PathBuf),
     /// An interrupted restore could not be recovered yet.
-    #[error("{game}: interrupted restore must be recovered first: {reason}")]
+    #[error("{game}: an interrupted restore still has to be recovered: {cause}")]
     RecoveryPending {
         /// Game id.
         game: String,
-        /// Why recovery could not run.
-        reason: String,
+        /// Why recovery could not run (yet).
+        cause: Box<Error>,
     },
 }
 

@@ -17,6 +17,7 @@ fetch = ["dep:ureq"]
 [dependencies]
 blake3 = "1"
 dirs = "7"
+fs4 = "1"
 glob = "0.3" # pattern matching only, one path component at a time
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -31,6 +32,9 @@ zstd = "0.14"
 ulid = "3"
 ureq = { version = "3", optional = true }
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
 atomicwrites = "0.4" # MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH) without unsafe here

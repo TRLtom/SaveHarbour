@@ -1,17 +1,22 @@
 //! SaveSync engine: save discovery, snapshot store and crash-safe restore.
 //!
-//! Module boundaries (SCOPE §15): only [`fsx`] mutates the filesystem, and
-//! [`discovery`]/[`resolve`] are read-only.
+//! Module boundaries (SCOPE §15), checked by `tests/architecture.rs`:
+//! - only [`fsx`] mutates the filesystem;
+//! - only [`restore`] can build the writer that changes save roots;
+//! - [`store`] does not depend on [`platform`];
+//! - [`discovery`] and [`resolve`] are read-only.
 
 mod capture;
 pub mod config;
 pub mod discovery;
+pub mod engine;
 mod error;
 pub mod fsx;
 pub mod manifest;
 pub mod model;
 pub mod platform;
 pub mod resolve;
+pub mod restore;
 pub mod seam;
 pub mod store;
 

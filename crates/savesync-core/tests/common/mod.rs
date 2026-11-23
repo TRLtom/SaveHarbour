@@ -21,7 +21,8 @@ pub fn tree(dir: &Path) -> Tree {
             if p.is_dir() {
                 walk(base, &p, out);
             } else {
-                let rel = p.strip_prefix(base).unwrap().to_str().unwrap().replace('\\', "/");
+                let rel = p.strip_prefix(base).unwrap().to_str().unwrap();
+                let rel = if cfg!(windows) { rel.replace('\\', "/") } else { rel.to_owned() };
                 out.insert(rel, fs::read(&p).unwrap());
             }
         }

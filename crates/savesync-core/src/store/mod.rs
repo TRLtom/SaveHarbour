@@ -8,6 +8,7 @@ mod gc;
 mod retention;
 mod verify;
 
+pub(crate) use blob::hash_reader;
 pub use gc::{GC_GRACE, GcReport, LEASE_TIME, Lease};
 pub use retention::{CONFLICT_LOSER_FLOOR, PRE_RESTORE_FLOOR, Retention, protected, prunable};
 pub use verify::{BlobProblem, VerifyReport};
