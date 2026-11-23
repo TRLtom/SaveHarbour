@@ -135,7 +135,12 @@ impl PathEnv {
             };
             check_component(&name)?;
             let exact = path.join(&name);
-            path = match reuse_spelling && exact.symlink_metadata().is_err() {
+            // On a case-insensitive filesystem the lowercase spelling of an existing
+            // directory still opens, so "does the exact path exist?" is not a usable
+            // test for "should I look up the on-disk spelling?". Always ask the
+            // directory: find_case_insensitive returns None when nothing matches, in
+            // which case the literal name is correct (the entry is created on restore).
+            path = match reuse_spelling {
                 true => find_case_insensitive(&path, &name).unwrap_or(exact),
                 false => exact,
             };
