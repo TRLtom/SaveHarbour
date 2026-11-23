@@ -239,6 +239,12 @@ pub(crate) fn check_component(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// On-disk path of the entry of `dir` called `name`, ignoring case. An entry
+/// spelled exactly like `name` wins over one that differs in case.
+///
+/// Scan and restore must both resolve names through this, or they disagree about
+/// which file is which: on a case-insensitive filesystem the wrong spelling opens
+/// too, and where both spellings exist the choice has to be the same.
 pub(crate) fn find_case_insensitive(dir: &Path, name: &str) -> Option<PathBuf> {
     let want = name.to_lowercase();
     let mut hits: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -247,7 +253,7 @@ pub(crate) fn find_case_insensitive(dir: &Path, name: &str) -> Option<PathBuf> {
         .filter(|e| e.file_name().to_string_lossy().to_lowercase() == want)
         .map(|e| e.path())
         .collect();
-    hits.sort();
+    hits.sort_by_key(|p| (p.file_name() != Some(name.as_ref()), p.clone()));
     hits.into_iter().next()
 }
 

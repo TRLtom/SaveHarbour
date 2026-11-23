@@ -690,6 +690,47 @@ fn r9_windows_snapshot_lands_inside_the_prefix() {
     assert_eq!(tree(&win), tree_of(&[("Dev/Game/Slot1.sav", "windows")]));
 }
 
+/// R9: scan and restore agree on the spelling of a literal pattern component.
+#[test]
+fn r9_scan_reports_the_on_disk_spelling() {
+    let fx = Fx::new();
+    let e = fx.open();
+    let mut set = fx.set.clone();
+    set.env.os = Os::Windows;
+    set.patterns = vec!["<home>/Dev/Game".into()];
+    let dev = fx.home.join("dev");
+    write_tree(&dev, &tree_of(&[("game/a", "1")]));
+    let scan = saveharbour_core::resolve::scan(&set).unwrap();
+    let got: Vec<_> = scan.files.iter().map(|f| (f.path.clone(), f.stored.as_str())).collect();
+    assert_eq!(got, [(dev.join("game").join("a"), "<home>/dev/game/a")]);
+    let id = e.snapshot(&set, Trigger::Manual).unwrap().snapshot.id;
+    fs::write(dev.join("game/a"), "2").unwrap();
+    e.restore(&set, &id).unwrap();
+    assert_eq!(tree(&dev), tree_of(&[("game/a", "1")]));
+}
+
+/// R9: where two spellings exist side by side, the exact one is meant.
+#[cfg(target_os = "linux")]
+#[test]
+fn r9_exact_spelling_wins_over_a_case_variant() {
+    let fx = Fx::new();
+    let e = fx.open();
+    let mut set = fx.set.clone();
+    set.env.os = Os::Windows;
+    fs::create_dir(fx.home.join("GAME")).unwrap();
+    if fx.home.join("game").exists() {
+        eprintln!("skipped: case-insensitive filesystem");
+        return;
+    }
+    fs::write(fx.home.join("GAME/a"), "other").unwrap();
+    fx.put(&tree_of(&[("a", "1")]));
+    let id = e.snapshot(&set, Trigger::Manual).unwrap().snapshot.id;
+    fx.put(&tree_of(&[("a", "2")]));
+    e.restore(&set, &id).unwrap();
+    assert_eq!(fx.now(), tree_of(&[("a", "1")]));
+    assert_eq!(tree(&fx.home.join("GAME")), tree_of(&[("a", "other")]));
+}
+
 #[cfg(unix)]
 #[test]
 fn symlinks_are_never_written_through() {

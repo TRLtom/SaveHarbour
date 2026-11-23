@@ -146,14 +146,17 @@ impl Walker<'_> {
         match part {
             Part::Literal(name) => {
                 let exact = path.join(name);
-                let next = if exists(&exact)? {
-                    Some(exact)
-                } else if self.set.env.case_insensitive() {
-                    find_case_insensitive(path, name)
-                } else {
-                    None
+                // Ask the directory first: on a case-insensitive filesystem `exact`
+                // exists even when the entry is spelled differently.
+                let on_disk = match self.set.env.case_insensitive() {
+                    true => find_case_insensitive(path, name),
+                    false => None,
                 };
-                let Some(next) = next else { return Ok(()) };
+                let next = match on_disk {
+                    Some(p) => p,
+                    None if exists(&exact)? => exact,
+                    None => return Ok(()),
+                };
                 if dynamic && self.skip_link(&next)? {
                     return Ok(());
                 }
