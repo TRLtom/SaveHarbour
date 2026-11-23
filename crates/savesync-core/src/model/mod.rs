@@ -2,10 +2,12 @@
 
 mod path;
 mod save_set;
+mod snapshot;
 
 pub use path::{Os, PathEnv, StoredPath};
 pub(crate) use path::{find_case_insensitive, is_too_broad, placeholder};
 pub use save_set::{Launcher, ProcessHints, SaveSet};
+pub use snapshot::{FileEntry, Hash, Head, Snapshot, Trigger};
 
 /// A fresh ULID string.
 pub fn new_ulid() -> String {
