@@ -13,20 +13,34 @@ pub enum RunState {
     Unknown,
 }
 
-/// Process watcher boundary. The real implementations (`/proc`, Toolhelp32)
-/// arrive with D9.
+/// Process watcher boundary. [`super::ProcessDetector`] is the real one.
 pub trait RunningDetector: Send + Sync {
     /// Current state of a game. Called before every live change.
     fn state(&self, game_id: &str, hints: &ProcessHints) -> RunState;
+
+    /// States of several games at one moment, from a single process listing
+    /// where possible.
+    fn states(&self, games: &[&ProcessHints]) -> Vec<RunState> {
+        games.iter().map(|h| self.state("", h)).collect()
+    }
+
+    /// Whether these hints could ever prove that the game is idle.
+    fn can_watch(&self, _: &ProcessHints) -> bool {
+        true
+    }
 }
 
-/// Used until a watcher exists: never claims that a game is idle.
+/// The safe default without a watcher: never claims that a game is idle.
 #[derive(Debug, Default)]
 pub struct UnknownDetector;
 
 impl RunningDetector for UnknownDetector {
     fn state(&self, _: &str, _: &ProcessHints) -> RunState {
         RunState::Unknown
+    }
+
+    fn can_watch(&self, _: &ProcessHints) -> bool {
+        false
     }
 }
 

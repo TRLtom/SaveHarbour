@@ -8,8 +8,9 @@ use saveharbour_core::discovery::{Candidate, Discovery, discover};
 use saveharbour_core::engine::{Engine, Options};
 use saveharbour_core::fsx::Fsx;
 use saveharbour_core::manifest::{DEFAULT_REV, HttpFetcher, Manifest, ManifestCache};
+use saveharbour_core::model::ProcessHints;
 use saveharbour_core::platform::{
-    FakeDetector, Host, RealSystem, RunState, RunningDetector, System,
+    Host, ProcessDetector, RealSystem, RunState, RunningDetector, System,
 };
 use saveharbour_core::seam::{Clock, SystemClock};
 use std::path::PathBuf;
@@ -151,15 +152,42 @@ impl App {
         Ok(Engine::open(o)?)
     }
 
-    /// Until a process watcher exists (D9) the state is unknown, which counts as
-    /// running, unless the user says otherwise.
-    fn detector(&self, assume_idle: bool) -> Arc<dyn RunningDetector> {
-        let default = if assume_idle { RunState::Idle } else { RunState::Unknown };
-        let detector = FakeDetector::new(default);
+    /// The real process watcher, plus what the user or a test asserts.
+    pub fn detector(&self, assume_idle: bool) -> Arc<dyn RunningDetector> {
+        Arc::new(Detector {
+            inner: ProcessDetector::system(&self.host.home),
+            assume_idle,
+            #[cfg(debug_assertions)]
+            fake_running: self.debug.fake_running.clone(),
+        })
+    }
+}
+
+struct Detector {
+    inner: ProcessDetector,
+    assume_idle: bool,
+    #[cfg(debug_assertions)]
+    fake_running: Option<String>,
+}
+
+impl RunningDetector for Detector {
+    fn state(&self, game_id: &str, hints: &ProcessHints) -> RunState {
         #[cfg(debug_assertions)]
-        if let Some(g) = &self.debug.fake_running {
-            detector.set(g, RunState::Running);
+        if self.fake_running.as_deref() == Some(game_id) {
+            return RunState::Running;
         }
-        Arc::new(detector)
+        match self.inner.state(game_id, hints) {
+            // Only "cannot tell" can be overruled, never "running".
+            RunState::Unknown if self.assume_idle => RunState::Idle,
+            s => s,
+        }
+    }
+
+    fn states(&self, games: &[&ProcessHints]) -> Vec<RunState> {
+        self.inner.states(games)
+    }
+
+    fn can_watch(&self, hints: &ProcessHints) -> bool {
+        self.inner.can_watch(hints)
     }
 }

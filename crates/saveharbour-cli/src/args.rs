@@ -97,7 +97,8 @@ pub struct GameArgs {
 /// Running-game assertion.
 #[derive(Args)]
 pub struct IdleArgs {
-    /// Confirm that the game is closed. Required until process detection exists.
+    /// Confirm that the game is closed, for games whose processes cannot be
+    /// recognised. Has no effect on a game that is seen running.
     #[arg(long)]
     pub assume_not_running: bool,
 }

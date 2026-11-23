@@ -69,7 +69,7 @@ fn explain_unknown(e: Error, assumed: bool) -> anyhow::Error {
             if matches!(**cause, Error::GameRunning { .. }));
     let e = anyhow::Error::from(e);
     if running && !assumed {
-        return e.context("close the game, then pass --assume-not-running");
+        return e.context("close the game; if it is closed, pass --assume-not-running");
     }
     e
 }
