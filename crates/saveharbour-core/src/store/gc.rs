@@ -4,10 +4,10 @@
 //! stored, so they cannot drift. If any manifest or head is unreadable nothing
 //! is deleted.
 
-use super::{Retention, Store, prunable, read_json};
+use super::{Retention, Store, protected, prunable, read_json};
 use crate::error::{Error, Result};
 use crate::fsx::TMP_PREFIX;
-use crate::model::Hash;
+use crate::model::{Hash, Trigger};
 use crate::seam::Site;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -73,6 +73,44 @@ impl Store {
         let report = self.gc_locked(policy, in_use, false);
         let released = self.fsx.remove_file(Site::Gc, &self.lease_path());
         report.and_then(|r| released.map(|()| r))
+    }
+
+    /// Free tier: remove this device's automatic snapshots of `game` other than
+    /// `keep`. The floor (S11) wins, and as in [`Store::gc`] nothing is removed
+    /// if anything is unreadable. Blobs are left to GC. Returns the removed ids.
+    pub fn replace_automatic(
+        &self,
+        game: &str,
+        keep: &str,
+        in_use: &HashSet<String>,
+    ) -> Result<Vec<String>> {
+        let (snaps, bad) = self.snapshots(Some(game))?;
+        if let Some(b) = bad.first() {
+            return Err(Error::Integrity(format!("{}: {}", b.path, b.reason)));
+        }
+        let mut refs = in_use.clone();
+        refs.insert(keep.to_owned());
+        for (_, h) in self.all_heads()? {
+            refs.insert(h.snapshot_id);
+            refs.extend(h.base_id);
+        }
+        let now = self.clock.now();
+        let old: Vec<String> = snaps
+            .into_iter()
+            .filter(|s| s.trigger == Trigger::Exit && s.device_id == self.device_id)
+            .filter(|s| !protected(s, &refs, now))
+            .map(|s| s.id)
+            .collect();
+        if old.is_empty() {
+            return Ok(old);
+        }
+        self.acquire_lease()?;
+        let removed = old.iter().try_for_each(|id| {
+            self.check_lease()?;
+            self.fsx.remove_file(Site::Gc, &self.snapshot_path(game, id)?)
+        });
+        let released = self.fsx.remove_file(Site::Gc, &self.lease_path());
+        removed.and(released).map(|()| old)
     }
 
     fn gc_locked(

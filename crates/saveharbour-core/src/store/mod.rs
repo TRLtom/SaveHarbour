@@ -109,6 +109,15 @@ impl Store {
         Ok(store)
     }
 
+    /// Whether the store is still there. A mount point whose disk or share went
+    /// away is an ordinary empty folder, which must not be written to.
+    pub fn check_present(&self) -> Result<()> {
+        match read_json::<StoreFile>(&self.root.join("STORE.json"))? {
+            Some(_) => Ok(()),
+            None => Err(Error::Offline(self.root.display().to_string())),
+        }
+    }
+
     /// Store directory.
     pub fn root(&self) -> &Path {
         &self.root
