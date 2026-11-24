@@ -63,6 +63,7 @@ differ. Each line: the call, then why.
 - **The store lock is held per operation, not for the daemon's life.** A separate `watch.lock` makes the daemon a single instance, and the engine is reopened for each snapshot, so `snapshot`, `restore`, `list` and `verify` work while `watch` is running — which is what the Decky plugin needs. Cost: reopening re-runs journal recovery per exit (a directory scan), and a second CLI command that lands inside the same few milliseconds gets `locked` instead of waiting.
 - **A store that has gone away is detected by its `STORE.json`, not by being absent.** Because the engine is reopened per operation, an unmounted card would otherwise be initialised afresh at the same path; the taker remembers the root it first opened and reports `offline` instead.
 - **Steam Cloud games are included by default** (they used to be excluded). A save the user expects to be backed up matters more than a duplicate, and excluding them made the free tier a no-op on a library where most games sync to the cloud. `steam-cloud` is still flagged in `scan`, and `override exclude` opts a game out.
+- **The Deck build is static (`x86_64-unknown-linux-musl`).** The glibc build needed 2.39, which is newer than some SteamOS releases; a static-pie binary has no floor at all. CI builds and checks it (`scripts/build-deck.sh`). Cost: the binary is ~10 MB and cannot use the system's nss/dlopen-based lookups, which nothing here needs.
 
 ## Data and discovery
 

@@ -20,3 +20,26 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  # The Deck build is static, so it runs on SteamOS whatever glibc it ships.
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - name: musl target and C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+      - name: Build static
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          AR_x86_64_unknown_linux_musl: ar
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl
+      - name: Prove it is static
+        run: |
+          file target/x86_64-unknown-linux-musl/release/saveharbour
+          file target/x86_64-unknown-linux-musl/release/saveharbour | grep -q "static"
+          target/x86_64-unknown-linux-musl/release/saveharbour --version
