@@ -99,23 +99,55 @@ impl ProcessDetector {
     fn maybe(&self, target: &Target, p: &Process, detailed: bool) -> bool {
         if detailed {
             // An absolute program path was already compared, and a bare name was
-            // found through PATH. Only a relative path, or nothing, is ambiguous.
-            return match p.args.first() {
-                Some(a) => Path::new(a).is_relative() && Path::new(a).components().count() > 1,
-                None => true,
+            // found through PATH. A relative one is only ambiguous if it could
+            // resolve inside the install directory: a launcher helper whose
+            // argv[0] merely contains slashes (Decky's `CSS Loader (/path)`) is
+            // a different program, and treating it as a possible match pins every
+            // game at `Unknown` for the whole session.
+            let Some(first) = p.args.first() else {
+                return true;
+            };
+            let bytes = first.as_encoded_bytes();
+            if bytes.first() == Some(&b'-') {
+                return false;
+            }
+            let path = Path::new(first);
+            if path.is_absolute() {
+                return false;
+            }
+            // A bare name is resolved through PATH, so it says nothing here. Only
+            // a relative path with a separator can point at a file beside an
+            // unknown start directory.
+            if !bytes.iter().any(|b| b"/\\".contains(b)) {
+                return false;
+            }
+            return match p.cwd.as_deref() {
+                Some(cwd) => target.inside(&normal(&cwd.join(path))),
+                // The start directory cannot be read (a hardened service), so the
+                // path cannot be resolved. Fall back to whether the program it
+                // names exists in the install directory at all.
+                None => match path.file_name().and_then(|n| n.to_str()).map(str::to_lowercase) {
+                    Some(name) => target.dirs.iter().any(|d| match self.names(d) {
+                        Some(found) if !found.is_empty() => found.contains(&name),
+                        _ => true,
+                    }),
+                    None => true,
+                },
             };
         }
-        target.dirs.iter().any(|d| {
-            let mut cache = self.names.lock().unwrap_or_else(PoisonError::into_inner);
-            let fresh = cache.get(d).is_some_and(|(at, _)| at.elapsed() < NAMES_TTL);
-            if !fresh {
-                cache.insert(d.clone(), (Instant::now(), program_names(d).ok()));
-            }
-            match cache.get(d) {
-                Some((_, Some(names))) => names.contains(&p.name.to_lowercase()),
-                _ => true,
-            }
+        target.dirs.iter().any(|d| match self.names(d) {
+            Some(found) if !found.is_empty() => found.contains(&p.name.to_lowercase()),
+            _ => true,
         })
+    }
+
+    /// Programs in an install directory, cached for [`NAMES_TTL`].
+    fn names(&self, d: &Path) -> Option<HashSet<String>> {
+        let mut cache = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        if !cache.get(d).is_some_and(|(at, _)| at.elapsed() < NAMES_TTL) {
+            cache.insert(d.to_owned(), (Instant::now(), program_names(d).ok()));
+        }
+        cache.get(d).and_then(|(_, names)| names.clone())
     }
 }
 
@@ -276,7 +308,9 @@ fn program_names(dir: &Path) -> io::Result<HashSet<String>> {
                 todo.push(e.path());
             } else {
                 let name = e.file_name().to_string_lossy().to_lowercase();
-                if name.ends_with(".exe") {
+                // Windows programs carry `.exe`; native binaries usually have no
+                // extension at all.
+                if name.ends_with(".exe") || !name.contains('.') {
                     out.insert(name);
                 }
             }
@@ -379,8 +413,61 @@ mod tests {
         assert_eq!(state(p(&["gamescope"]), &h), RunState::Idle);
         assert_eq!(state(p(&["/usr/bin/ssh-agent"]), &h), RunState::Idle);
         assert_eq!(state(p(&["/games/x/g"]), &h), RunState::Running);
+        // No start directory: cannot rule the game out.
         assert_eq!(state(p(&["bin/g"]), &h), RunState::Unknown);
         assert_eq!(state(p(&[]), &h), RunState::Unknown);
+    }
+
+    /// A help screen that mentions a path is not a relative program path.
+    /// Decky's CSS Loader announces itself as `CSS Loader (/…/main.py)` and has an
+    /// unreadable start directory; treating that as a possible game pinned every
+    /// game at `Unknown` for the whole session on a real CachyOS box.
+    #[cfg(unix)]
+    #[test]
+    fn opaque_helper_with_a_path_in_its_title_is_not_a_match() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin/g"), "").unwrap();
+        let h = ProcessHints { install_dir: Some(root.clone()), ..Default::default() };
+        let helper = Process {
+            opaque: true,
+            args: args(&["CSS Loader (/home/deck/homebrew/plugins/SDH-CssLoader/main.py)"]),
+            cwd: Some("/home/deck".into()),
+            ..Default::default()
+        };
+        assert_eq!(state(helper.clone(), &h), RunState::Idle);
+        // Nor is it one when the start directory cannot be read at all.
+        let no_cwd = Process { cwd: None, ..helper.clone() };
+        assert_eq!(state(no_cwd, &h), RunState::Idle);
+        // Without a start directory, a name that does exist in the install is still
+        // too close to call.
+        let maybe_game = Process {
+            opaque: true,
+            args: args(&["./g"]),
+            cwd: Some(root.clone()),
+            ..Default::default()
+        };
+        assert_eq!(state(maybe_game, &h), RunState::Running);
+        let named_only =
+            Process { opaque: true, args: args(&["sub/g"]), cwd: None, ..Default::default() };
+        assert_eq!(state(named_only, &h), RunState::Unknown);
+        // Resolving outside the install directory rules it out.
+        let elsewhere = Process {
+            opaque: true,
+            args: args(&["bin/g"]),
+            cwd: Some("/games/y".into()),
+            ..Default::default()
+        };
+        assert_eq!(state(elsewhere, &h), RunState::Idle);
+        // A flag is not a program.
+        let flagged = Process {
+            opaque: true,
+            args: args(&["--css-loader"]),
+            cwd: Some("/games/x".into()),
+            ..Default::default()
+        };
+        assert_eq!(state(flagged, &h), RunState::Idle);
     }
 
     /// Windows rules: no command lines, opaque processes judged by name.
