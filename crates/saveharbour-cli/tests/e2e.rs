@@ -335,15 +335,16 @@ mod linux {
     }
 
     #[test]
-    fn steam_cloud_games_are_excluded_by_default() {
+    fn steam_cloud_games_are_backed_up_by_default() {
         let fx = Fx::new();
         steam(&fx, 1002, "Cloudy");
         fx.put(".local/share/cloudy/s", "x");
         let flags = fx.run(0, &["scan", "--offline"])["games"][0]["flags"].clone();
-        assert_eq!(flags, serde_json::json!(["excluded", "steam-cloud"]));
-        fx.run(2, &["snapshot", "cloudy", "--assume-not-running"]);
-        fx.run(0, &["override", "include", "cloudy"]);
+        assert_eq!(flags, serde_json::json!(["steam-cloud"]));
+        // No `override include` needed any more.
         fx.snapshot("cloudy");
+        fx.run(0, &["override", "exclude", "cloudy"]);
+        fx.run(2, &["snapshot", "cloudy", "--assume-not-running"]);
     }
 
     /// R2 with real permissions: the store is read-only.

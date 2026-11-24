@@ -241,7 +241,19 @@ fn same_content(a: &[FileEntry], b: &[FileEntry]) -> bool {
 }
 
 fn take_lock(state: &Path) -> Result<File> {
-    let path = state.join("store.lock");
+    take_named_lock(state, "store.lock", "another SaveHarbour process is running")
+}
+
+/// Lock held by a running `watch` for its whole life, so only one daemon
+/// exists. The store lock is taken per operation instead, which lets the
+/// plugin snapshot and restore while the daemon is idle.
+pub fn instance_lock(state: &Path) -> Result<File> {
+    fs::create_dir_all(state).at(state)?;
+    take_named_lock(state, "watch.lock", "another SaveHarbour watch is running")
+}
+
+fn take_named_lock(state: &Path, name: &str, busy: &str) -> Result<File> {
+    let path = state.join(name);
     let f = File::options()
         .read(true)
         .write(true)
@@ -251,9 +263,7 @@ fn take_lock(state: &Path) -> Result<File> {
         .at(&path)?;
     match f.try_lock() {
         Ok(()) => Ok(f),
-        Err(TryLockError::WouldBlock) => {
-            Err(Error::Locked("another SaveHarbour process is running".into()))
-        }
+        Err(TryLockError::WouldBlock) => Err(Error::Locked(busy.into())),
         Err(TryLockError::Error(e)) => Err(e).at(&path),
     }
 }

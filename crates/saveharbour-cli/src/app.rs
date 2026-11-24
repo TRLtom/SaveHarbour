@@ -141,6 +141,11 @@ impl App {
         Ok(hit)
     }
 
+    /// Lock that only one `watch` may hold, for its whole life.
+    pub fn instance_lock(&self) -> saveharbour_core::Result<std::fs::File> {
+        saveharbour_core::engine::instance_lock(&self.state_dir)
+    }
+
     /// Open the engine.
     pub fn engine(&self, assume_idle: bool) -> saveharbour_core::Result<Engine> {
         let mut o = Options::new(&self.state_dir, &self.store_dir);

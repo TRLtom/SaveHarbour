@@ -116,6 +116,9 @@ fn signals() -> Result<Receiver<()>> {
 
 /// Run until told to stop.
 pub fn watch(app: App, games: Vec<String>, json: bool) -> Result<()> {
+    // One daemon per machine, and the store lock stays free for the plugin's
+    // snapshot, restore and list calls.
+    let _instance = app.instance_lock()?;
     let stop = signals()?;
     let (detector, timing) = (app.detector(false), app.timing());
     let manifest_rev = Rc::new(RefCell::new(None));

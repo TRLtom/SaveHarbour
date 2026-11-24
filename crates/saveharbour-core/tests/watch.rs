@@ -396,16 +396,30 @@ fn options(dir: &Path, procs: &Arc<Procs>, faults: &Arc<FaultAt>) -> Options {
 }
 
 #[test]
-fn second_instance_is_fatal_missing_store_is_not() {
+fn store_lock_is_short_lived() {
     let dir = tempfile::tempdir().unwrap();
     let procs = Arc::new(Procs::default());
     let faults = Arc::new(FaultAt::new());
     let engine = Engine::open(options(dir.path(), &procs, &faults)).unwrap();
-    let mut second =
-        EngineTaker::new(|| Engine::open(options(dir.path(), &procs, &faults)), || None);
-    assert!(matches!(second.start(&mut vec![]), Err(Error::Locked(_))));
+    // An open engine still owns the store.
+    assert!(matches!(Engine::open(options(dir.path(), &procs, &faults)), Err(Error::Locked(_))));
     drop(engine);
 
+    // A daemon takes the lock around each operation and releases it, so the
+    // plugin can snapshot, restore and list while `watch` is running.
+    let mut t = EngineTaker::new(|| Engine::open(options(dir.path(), &procs, &faults)), || None);
+    t.start(&mut vec![]).unwrap();
+    let mut other =
+        EngineTaker::new(|| Engine::open(options(dir.path(), &procs, &faults)), || None);
+    other.start(&mut vec![]).unwrap();
+    Engine::open(options(dir.path(), &procs, &faults)).expect("store free between operations");
+}
+
+#[test]
+fn missing_store_is_a_notice_not_a_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let procs = Arc::new(Procs::default());
+    let faults = Arc::new(FaultAt::new());
     let up = RefCell::new(false);
     let mut t = EngineTaker::new(
         || match *up.borrow() {
