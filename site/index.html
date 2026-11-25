@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>SaveHarbour — game save backups that keep your progress</title>
+    <meta
+      name="description"
+      content="SaveHarbour backs up your game saves when you stop playing, and restores them safely. Free and open source for Steam Deck and Linux."
+    />
+    <!--
+      One file, no build step, no external requests, no trackers. It must work
+      opened from file:// as well as from a web server.
+
+      [TOM] Placeholders:
+        - confirm https://github.com/TRLtom/SaveHarbour is public
+        - replace the screenshot placeholder with a real one from a Deck
+        - point the support link at this page's hosted #support once it exists
+    -->
+    <style>
+      :root {
+        --bg: #101418;
+        --panel: #171d23;
+        --line: #2a333c;
+        --text: #e6edf3;
+        --dim: #b3bfcb;
+        --accent: #7fb2e5;
+        --ok: #77c38a;
+        --warn: #e0b060;
+        --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        background: var(--bg);
+        color: var(--text);
+        font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 0 20px 60px;
+      }
+      .wrap {
+        max-width: 46rem;
+        margin: 0 auto;
+      }
+      a {
+        color: var(--accent);
+      }
+      a:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      .skip {
+        position: absolute;
+        left: -9999px;
+        top: 0;
+        background: var(--panel);
+        padding: 10px 14px;
+      }
+      .skip:focus {
+        left: 10px;
+        z-index: 2;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding: 22px 0;
+        margin-bottom: 52px;
+      }
+      header .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 24px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .brand {
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        margin: 0;
+      }
+      nav a {
+        color: var(--dim);
+        text-decoration: none;
+        margin-right: 18px;
+        font-size: 15px;
+      }
+      nav a:hover {
+        color: var(--text);
+        text-decoration: underline;
+      }
+      h1 {
+        font-size: clamp(34px, 6vw, 48px);
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        margin: 0 0 18px;
+      }
+      h2 {
+        font-size: 24px;
+        letter-spacing: -0.01em;
+        margin: 56px 0 14px;
+        padding-top: 8px;
+      }
+      h3 {
+        font-size: 18px;
+        margin: 28px 0 8px;
+      }
+      p {
+        margin: 0 0 14px;
+      }
+      .lede {
+        font-size: 20px;
+        color: var(--dim);
+        max-width: 38rem;
+      }
+      .dim {
+        color: var(--dim);
+      }
+      .small {
+        font-size: 14px;
+      }
+      .cta {
+        margin-top: 26px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 18px;
+        align-items: center;
+      }
+      .button {
+        display: inline-block;
+        background: var(--accent);
+        color: #0b1014;
+        font-weight: 600;
+        text-decoration: none;
+        padding: 10px 18px;
+        border-radius: 8px;
+      }
+      .button:hover {
+        filter: brightness(1.08);
+      }
+      ul.plain {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      ul.plain li {
+        padding: 12px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      ul.plain li:last-child {
+        border-bottom: 0;
+      }
+      ul.plain strong {
+        display: block;
+      }
+      figure {
+        margin: 32px 0;
+      }
+      .shot {
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+        background:
+          radial-gradient(120% 90% at 50% 0%, #1d2630 0%, var(--panel) 70%);
+        aspect-ratio: 16 / 9;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        padding: 20px;
+        color: var(--dim);
+      }
+      .shot span {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: var(--warn);
+      }
+      .shot small {
+        display: block;
+        margin-top: 6px;
+        max-width: 24rem;
+      }
+      figcaption {
+        color: var(--dim);
+        font-size: 14px;
+        margin-top: 8px;
+      }
+      pre {
+        background: #0b0f13;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px 16px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font: 14px/1.5 var(--mono);
+        margin: 0 0 10px;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.92em;
+        overflow-wrap: anywhere;
+      }
+      p code,
+      li code,
+      td code {
+        background: #0b0f13;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 1px 5px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 18px 0;
+        font-size: 16px;
+      }
+      caption {
+        text-align: left;
+        color: var(--dim);
+        font-size: 14px;
+        padding-bottom: 8px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        font-size: 14px;
+        color: var(--dim);
+        font-weight: 600;
+      }
+      td.yes {
+        color: var(--ok);
+      }
+      td.no {
+        color: var(--dim);
+      }
+      details {
+        border-bottom: 1px solid var(--line);
+        padding: 14px 0;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      details p {
+        margin: 10px 0 0;
+        color: var(--dim);
+      }
+      .callout {
+        border-left: 3px solid var(--warn);
+        background: var(--panel);
+        padding: 12px 16px;
+        border-radius: 0 8px 8px 0;
+        margin: 20px 0;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin-top: 64px;
+        padding-top: 22px;
+        color: var(--dim);
+        font-size: 14px;
+      }
+      footer p {
+        max-width: 40rem;
+      }
+      @media (max-width: 520px) {
+        body {
+          padding: 0 16px 44px;
+        }
+        header .wrap {
+          gap: 8px 0;
+        }
+        nav {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px 16px;
+          width: 100%;
+        }
+        nav a {
+          margin-right: 0;
+          font-size: 14px;
+        }
+        table {
+          font-size: 15px;
+        }
+        th,
+        td {
+          padding: 8px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          scroll-behavior: auto !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header>
+      <div class="wrap">
+        <p class="brand">SaveHarbour</p>
+        <nav aria-label="Sections">
+          <a href="#what">What it does</a>
+          <a href="#install">Install</a>
+          <a href="#pricing">Free and paid</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="wrap">
+      <h1>Your saves, kept.</h1>
+      <p class="lede">
+        SaveHarbour backs up your game saves when you stop playing, and puts them
+        back safely when you need them. It runs on the Steam Deck and on Linux,
+        and it does not need an account.
+      </p>
+      <p class="cta">
+        <a class="button" href="#install">Install for free</a>
+        <span class="dim small">MIT-licensed engine and plugin. No telemetry.</span>
+      </p>
+
+      <h2 id="what">What it does</h2>
+      <ul class="plain">
+        <li>
+          <strong>Finds the saves your games actually use.</strong>
+          Steam, Heroic and Lutris libraries, including games that run through
+          Proton. It uses the community-maintained Ludusavi list, and you can add
+          a game by hand.
+        </li>
+        <li>
+          <strong>Backs up after the game closes.</strong>
+          Leave it running and it takes one automatic backup per game when the
+          game exits. Manual backups are kept too.
+        </li>
+        <li>
+          <strong>Never touches a running game.</strong>
+          If SaveHarbour can see the game running, it waits. If it cannot tell,
+          it asks instead of guessing.
+        </li>
+        <li>
+          <strong>Restores with a way back.</strong>
+          Every restore stores the current save first, so the restore itself can
+          be undone.
+        </li>
+      </ul>
+
+      <!-- [TOM] Replace this placeholder with a screenshot of the real panel on a Deck. -->
+      <figure>
+        <div
+          class="shot"
+          role="img"
+          aria-label="Placeholder for a screenshot of the SaveHarbour panel on a Steam Deck"
+        >
+          <span>Screenshot here</span>
+          <small>
+            The Decky panel: your games, when each was last backed up, and one
+            button to put a save back.
+          </small>
+        </div>
+        <figcaption>
+          The free Decky plugin, in the Steam Deck's Quick Access Menu.
+        </figcaption>
+      </figure>
+
+      <h2 id="install">Install</h2>
+      <p>
+        Downloads are published on
+        <a href="https://github.com/TRLtom/SaveHarbour/releases">GitHub Releases</a>
+        with a <code>SHA256SUMS</code> file. The installer checks the checksum
+        before it installs anything, and nothing is piped into a shell. Read the
+        script first; it is short.
+      </p>
+
+      <h3>Steam Deck</h3>
+      <p>
+        Install <a href="https://deckbrew.xyz">Decky Loader</a>, then install the
+        SaveHarbour plugin. From Desktop Mode:
+      </p>
+      <pre><code>curl -fsSLO https://raw.githubusercontent.com/TRLtom/SaveHarbour/main/scripts/install.sh
+less install.sh
+bash install.sh --decky</code></pre>
+      <p class="small dim">
+        This puts the plugin in <code>~/homebrew/plugins/SaveHarbour</code> and
+        the engine beside it. It does not need root. Restart Decky afterwards.
+        <!-- [TOM] Once the plugin is in the Decky store, say so here and make that the primary path. -->
+      </p>
+
+      <h3>Linux</h3>
+      <pre><code>curl -fsSLO https://raw.githubusercontent.com/TRLtom/SaveHarbour/main/scripts/install.sh
+less install.sh
+bash install.sh</code></pre>
+      <p class="small dim">
+        Installs to <code>~/.local/bin</code>. Use <code>--system</code> for
+        <code>/usr/local/bin</code> (that one uses <code>sudo</code>), or
+        <code>--prefix DIR</code> for somewhere else.
+      </p>
+
+      <h3>Windows</h3>
+      <p>
+        The command-line tool builds and is tested on Windows. Download
+        <code>install.ps1</code> from
+        <a href="https://github.com/TRLtom/SaveHarbour/releases">Releases</a>, then:
+      </p>
+      <pre><code>powershell -ExecutionPolicy Bypass -File .\install.ps1</code></pre>
+      <p class="small dim">
+        It installs to <code>%LOCALAPPDATA%\Programs\SaveHarbour</code> and adds
+        that folder to your user PATH. The desktop app does not have a Windows
+        build yet.
+      </p>
+
+      <h3>Check it yourself</h3>
+      <p>
+        Every asset is listed in <code>SHA256SUMS</code>. To check a download by
+        hand:
+      </p>
+      <pre><code>sha256sum -c SHA256SUMS --ignore-missing
+saveharbour --version</code></pre>
+
+      <h2 id="pricing">Free and paid</h2>
+      <table>
+        <caption>
+          The free part is available now. The paid part is not on sale yet.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Feature</th>
+            <th scope="col">Free</th>
+            <th scope="col">Paid (planned)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Find, back up and restore saves</td>
+            <td class="yes">Yes</td>
+            <td class="yes">Yes</td>
+          </tr>
+          <tr>
+            <td>Automatic backup when a game closes</td>
+            <td class="yes">Yes</td>
+            <td class="yes">Yes</td>
+          </tr>
+          <tr>
+            <td>Safety backup before every restore</td>
+            <td class="yes">Yes</td>
+            <td class="yes">Yes</td>
+          </tr>
+          <tr>
+            <td>Steam Deck plugin</td>
+            <td class="yes">Yes</td>
+            <td class="yes">Yes</td>
+          </tr>
+          <tr>
+            <td>Automatic backups kept per game</td>
+            <td>The latest</td>
+            <td>Version history</td>
+          </tr>
+          <tr>
+            <td>Desktop app</td>
+            <td class="no">No</td>
+            <td class="yes">Yes</td>
+          </tr>
+          <tr>
+            <td>Sync between your devices</td>
+            <td class="no">No</td>
+            <td class="yes">Yes</td>
+          </tr>
+          <tr>
+            <td>Your own WebDAV or S3-compatible storage</td>
+            <td class="no">No</td>
+            <td class="yes">Yes</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="small dim">
+        The paid version is planned as a <strong>one-off purchase (£4.99)</strong>,
+        not a subscription. Sync is not in this free release: the command line has no
+        sync command, and the desktop app that drives it is not part of this
+        download yet. When it ships, it will use storage you choose, not ours.
+      </p>
+
+      <h2 id="faq">Questions</h2>
+
+      <details>
+        <summary>Do I need an account?</summary>
+        <p>
+          No. Local backups need nothing but the app. The planned sync feature
+          will use storage you already have.
+        </p>
+      </details>
+
+      <details>
+        <summary>What does it send over the network?</summary>
+        <p>
+          There is no telemetry. <code>scan</code> downloads the game list once
+          in a while; <code>scan --offline</code> skips that. Nothing else leaves
+          the machine in this release.
+        </p>
+      </details>
+
+      <details>
+        <summary>Can it overwrite my progress?</summary>
+        <p>
+          A restore replaces the save on the device. SaveHarbour backs up the
+          current save first and stops if that fails. No software is free of
+          faults, so keep another copy of anything you cannot lose.
+        </p>
+      </details>
+
+      <details>
+        <summary>Does it work with Steam Cloud games?</summary>
+        <p>
+          Yes, those games are backed up too, and you can exclude one. Two
+          services writing the same save can get in each other's way; if you use
+          both, keep an eye on it.
+        </p>
+      </details>
+
+      <details>
+        <summary>Will it delay a game's launch?</summary>
+        <p>
+          No. SaveHarbour does not take part in launching games on the Deck. It
+          notices when one has closed.
+        </p>
+      </details>
+
+      <details>
+        <summary>Where do my backups go?</summary>
+        <p>
+          By default, <code>~/.local/share/saveharbour/store</code> on Linux and
+          <code>%LOCALAPPDATA%\SaveHarbour</code> on Windows. You can point the
+          store at another folder or drive.
+        </p>
+      </details>
+
+      <details>
+        <summary>Is it open source?</summary>
+        <p>
+          Yes. The engine and the Decky plugin are MIT-licensed:
+          <a href="https://github.com/TRLtom/SaveHarbour">github.com/TRLtom/SaveHarbour</a>.
+        </p>
+      </details>
+    </main>
+
+    <footer class="wrap">
+      <p id="support">
+        SaveHarbour's engine and Decky plugin are free and open source. If you
+        would like to help with the time it takes — testing on real Decks, and
+        the small costs of keeping it available — you can
+        <a href="https://github.com/TRLtom/SaveHarbour#support-development">support development</a>.
+        Donations do not unlock paid features: the paid version, when it ships,
+        is a one-off purchase.
+      </p>
+      <p>
+        No trackers, no cookies, no external assets. This page is one HTML file.
+      </p>
+    </footer>
+  </body>
+</html>
