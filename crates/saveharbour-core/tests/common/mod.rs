@@ -1,6 +1,8 @@
 //! Shared test helpers.
 #![allow(dead_code)]
 
+pub mod backend;
+
 use proptest::prelude::*;
 use saveharbour_core::model::*;
 use saveharbour_core::seam::{Clock, FaultHook, Point};

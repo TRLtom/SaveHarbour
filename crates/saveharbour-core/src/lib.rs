@@ -6,6 +6,7 @@
 //! - [`store`] does not depend on [`platform`];
 //! - [`discovery`] and [`resolve`] are read-only.
 
+pub mod backend;
 mod capture;
 pub mod config;
 pub mod discovery;

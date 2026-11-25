@@ -71,3 +71,22 @@ fn store_never_imports_platform() {
     let bad = offenders(&["crate::platform"], |f| !f.starts_with("store/"));
     assert!(bad.is_empty(), "{bad:?}");
 }
+
+#[test]
+fn backends_are_independent_of_platform_and_saves() {
+    let bad = offenders(&["crate::platform", "crate::restore", "crate::discovery"], |f| {
+        !f.starts_with("backend/")
+    });
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// Secrets are opened where they are stored, and where rclone is given them.
+#[test]
+fn secrets_are_exposed_in_few_places() {
+    let bad = offenders(&[".expose()"], |f| {
+        f == "credentials.rs" || f.starts_with("backend/rclone/") && f != "backend/rclone/mod.rs"
+    });
+    assert!(bad.is_empty(), "{bad:?}");
+    let bad = offenders(&["Clone for Secret", "Serialize for Secret"], |_| false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
