@@ -105,6 +105,15 @@ const errors: Record<string, ErrorText> = {
 
 export const copy = {
   name: "SaveHarbour",
+  /**
+   * One link, at the bottom of the panel. It never blocks or nags. [TOM] point
+   * this at the hosted landing page's support anchor when that exists.
+   */
+  support: {
+    title: "About",
+    link: "Support development",
+    url: "https://github.com/TRLtom/SaveHarbour#support-development",
+  },
   errors,
   unknown: "Not known",
   refresh: "Refresh",

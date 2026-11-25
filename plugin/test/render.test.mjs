@@ -17,8 +17,10 @@ globalThis.SP_REACT = {
   useEffect() {},
   useReducer: (_, x) => [x, () => {}],
 };
-const names = ["DialogButton", "Focusable", "PanelSection", "PanelSectionRow", "ButtonItem"];
+const names = ["DialogButton", "Focusable", "Navigation", "PanelSection", "PanelSectionRow", "ButtonItem"];
 globalThis.DFL = { ...Object.fromEntries(names.map((n) => [n, n])), staticClasses: { Title: "t" } };
+// The panel only calls this from the support link; no test presses it.
+DFL.Navigation = { NavigateToExternalWeb() {} };
 
 let answers = {};
 globalThis.window = globalThis;
@@ -85,6 +87,7 @@ test("full panel, and review opened by the user", async () => {
   const p = await panel(full);
   assert.match(texts(p), /1 game with two versions/);
   assert.match(texts(p), /TUNIC/);
+  assert.match(texts(p), /Support development/);
   render(p.icon);
   const out = render(p.content);
   out[out.indexOf("Review") - 1].press();
