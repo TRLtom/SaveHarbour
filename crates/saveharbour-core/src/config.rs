@@ -58,6 +58,35 @@ pub struct DeviceConfig {
     pub name: Option<String>,
 }
 
+/// Which snapshots the desktop app prunes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RetentionChoice {
+    /// None.
+    #[default]
+    KeepAll,
+    /// All but the latest, see [`crate::store::Retention::Free`].
+    Free,
+}
+
+/// `[desktop]`: settings of the desktop app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesktopConfig {
+    /// Snapshot games when they exit.
+    pub auto_snapshot: bool,
+    /// Leave the backend alone.
+    pub sync_paused: bool,
+    /// What to prune.
+    pub retention: RetentionChoice,
+}
+
+impl Default for DesktopConfig {
+    fn default() -> Self {
+        Self { auto_snapshot: true, sync_paused: false, retention: RetentionChoice::KeepAll }
+    }
+}
+
 /// Kind of storage backend.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -166,6 +195,8 @@ pub struct Config {
     pub manifest: ManifestConfig,
     /// Store settings.
     pub store: StoreConfig,
+    /// Desktop app.
+    pub desktop: DesktopConfig,
     /// Remote storage. Not validated on load, so that a bad entry cannot get in
     /// the way of local backups; see [`BackendConfig::validate`].
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -191,6 +222,16 @@ impl Config {
         doc.insert("backend", toml_edit::Item::Table(t.as_table().clone()));
         fsx.write_bytes(Site::Config, path, doc.to_string().as_bytes())?;
         self.backend = Some(value);
+        Ok(())
+    }
+
+    /// Persist `[desktop]`, leaving the rest of the file untouched.
+    pub fn save_desktop(&mut self, path: &Path, fsx: &Fsx, value: DesktopConfig) -> Result<()> {
+        let mut doc = parse_document(path)?;
+        let t = toml_edit::ser::to_document(&value).map_err(|e| Error::parse("desktop", e))?;
+        doc.insert("desktop", toml_edit::Item::Table(t.as_table().clone()));
+        fsx.write_bytes(Site::Config, path, doc.to_string().as_bytes())?;
+        self.desktop = value;
         Ok(())
     }
 

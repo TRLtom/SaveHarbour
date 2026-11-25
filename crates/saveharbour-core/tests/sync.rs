@@ -4,7 +4,7 @@ mod common;
 use common::backend::{Fail, FakeBackend};
 use common::*;
 use proptest::prelude::*;
-use saveharbour_core::backend::StorageBackend;
+use saveharbour_core::backend::{StorageBackend, Unreachable};
 use saveharbour_core::engine::{Engine, Options};
 use saveharbour_core::model::*;
 use saveharbour_core::platform::{FakeDetector, RunState, System};
@@ -764,6 +764,33 @@ fn offline_queues_and_catches_up() {
     assert_eq!((s.pending_uploads, s.backend, s.last_error), (0, BackendStatus::Ready, None));
     w.sync(1);
     assert_eq!(w.d[1].saved(), "two");
+}
+
+/// What a front end does when it already knows the backend cannot be reached.
+#[test]
+fn an_unreachable_backend_only_costs_the_local_side() {
+    let mut w = World::new(&[Duration::ZERO]);
+    w.sync(0);
+    w.play(0, "one");
+    let d = &mut w.d[0];
+    let down = Unreachable::new(Error::Backend { status: None, msg: "no route".into() });
+    let s = d.syncer.sync(d.engine.as_ref().unwrap(), &down, &d.sets, 0.0).unwrap();
+    assert_eq!((s.backend, s.pending_uploads), (BackendStatus::Waiting, 1));
+    d.syncer.retry_now();
+    assert_eq!(w.sync(0).pending_uploads, 0);
+}
+
+#[test]
+fn both_sides_of_a_conflict_can_be_reviewed() {
+    let mut w = pending_world();
+    let s = w.sync(1);
+    let d = &w.d[1];
+    let r = review(d.e(), &s.games[0].game, s.games[0].conflict.as_ref().unwrap()).unwrap();
+    assert_eq!((r.local.files, r.remote.files), (1, 1));
+    assert!(r.local.last_played > r.remote.last_played);
+    assert_eq!(r.local.device_name.as_deref(), Some(d.e().device_name()));
+    let v = serde_json::to_value(&r).unwrap();
+    assert!(v["remote"]["last_played"].is_string() && v["remote"]["device_name"].is_null());
 }
 
 #[test]

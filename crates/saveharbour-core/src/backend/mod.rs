@@ -1,12 +1,14 @@
 //! Storage backends (§9): what sync needs from a place that holds a copy of the
 //! store. The layout is that of the local store (§7), one object per file.
 
+mod interrupt;
 mod local;
 mod policy;
 #[cfg(feature = "remote")]
 pub mod rclone;
 mod upload;
 
+pub use interrupt::{Interrupt, Interruptible, Unreachable};
 pub use local::LocalBackend;
 pub use policy::{Failure, MAX_DELAY, MIN_DELAY, RetryPolicy, RetryState};
 pub use upload::{Upload, UploadReport};

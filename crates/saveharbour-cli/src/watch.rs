@@ -2,13 +2,14 @@
 
 use crate::app::App;
 use anyhow::{Context, Result};
-use saveharbour_core::watch::{Catalog, Daemon, EngineTaker, Event, Listing, SCHEMA, Wanted};
+use saveharbour_core::watch::{
+    Catalog, Daemon, EngineTaker, Event, Listing, SCHEMA, Wanted, discover_in_child,
+};
 use saveharbour_core::{Error, Result as CoreResult};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::io::Write;
-use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -56,17 +57,7 @@ impl Out {
     }
 }
 
-/// What the hidden `discover` command prints.
-#[derive(Serialize, Deserialize)]
-pub struct Found {
-    /// Games.
-    pub listing: Listing,
-    /// Manifest used.
-    pub manifest_rev: Option<String>,
-}
-
-/// Looks for games in a short-lived child: parsing the whole manifest takes
-/// hundreds of megabytes, which the daemon would never give back (FR-20).
+/// Looks for games in a short-lived child, see [`discover_in_child`].
 struct ChildCatalog {
     args: Vec<OsString>,
     manifest_rev: Rc<RefCell<Option<String>>>,
@@ -74,26 +65,7 @@ struct ChildCatalog {
 
 impl Catalog for ChildCatalog {
     fn discover(&mut self) -> CoreResult<Listing> {
-        let failed = |e: &dyn std::fmt::Display| Error::Invalid(format!("looking for games: {e}"));
-        // Still names this program after an update has replaced the file.
-        let exe = match cfg!(target_os = "linux") {
-            true => "/proc/self/exe".into(),
-            false => std::env::current_exe().map_err(|e| failed(&e))?,
-        };
-        let out = Command::new(exe)
-            .args(&self.args)
-            .args(["--json", "discover"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|e| failed(&e))?;
-        if !out.status.success() {
-            // `{"error":{"message":…}}`
-            let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
-            let why = v["error"]["message"].as_str().map(str::to_owned);
-            return Err(failed(&why.unwrap_or_else(|| out.status.to_string())));
-        }
-        let found: Found = serde_json::from_slice(&out.stdout).map_err(|e| failed(&e))?;
+        let found = discover_in_child(&self.args)?;
         *self.manifest_rev.borrow_mut() = found.manifest_rev;
         Ok(found.listing)
     }
@@ -122,7 +94,9 @@ pub fn watch(app: App, games: Vec<String>, json: bool) -> Result<()> {
     let stop = signals()?;
     let (detector, timing) = (app.detector(false), app.timing());
     let manifest_rev = Rc::new(RefCell::new(None));
-    let catalog = ChildCatalog { args: app.forwarded_args(), manifest_rev: manifest_rev.clone() };
+    let mut args = app.forwarded_args();
+    args.extend(["--json".into(), "discover".into()]);
+    let catalog = ChildCatalog { args, manifest_rev: manifest_rev.clone() };
     let mut taker =
         EngineTaker::new(move || app.engine(false), move || manifest_rev.borrow().clone());
     let mut notices = Vec::new();

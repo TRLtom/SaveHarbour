@@ -59,6 +59,7 @@ pub enum RefreshResult {
 }
 
 /// On-disk cache in one directory.
+#[derive(Clone)]
 pub struct ManifestCache {
     dir: PathBuf,
     fsx: Fsx,

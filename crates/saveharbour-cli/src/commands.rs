@@ -41,7 +41,8 @@ pub fn run(mut args: Cli) -> Result<Output> {
         }
         Command::Discover => {
             let listing = app.discover()?.into();
-            let found = crate::watch::Found { listing, manifest_rev: app.manifest_rev() };
+            let found =
+                saveharbour_core::watch::Found { listing, manifest_rev: app.manifest_rev() };
             Output::ok("", serde_json::to_value(found)?)
         }
         Command::List { game } => list(&app, game.as_deref()),
@@ -137,10 +138,10 @@ fn scan(app: &mut App, offline: bool, refresh: bool, all: bool) -> Result<Output
 }
 
 fn snapshot(app: &mut App, game: &GameArgs, idle: bool) -> Result<Output> {
-    let c = app.find(game)?;
+    let set = app.find(game)?;
     let engine = app.engine(idle)?;
     let recovered = recovered(&engine);
-    let done = engine.snapshot(&c.set, Trigger::Manual).map_err(|e| explain_unknown(e, idle))?;
+    let done = engine.snapshot(&set, Trigger::Manual).map_err(|e| explain_unknown(e, idle))?;
     for s in &done.scan.skipped {
         eprintln!("warning: not backed up ({:?}): {}", s.reason, s.path.display());
     }
@@ -179,13 +180,13 @@ fn list(app: &App, game: Option<&str>) -> Result<Output> {
 }
 
 fn restore(app: &mut App, game: &GameArgs, id: &str, dry: bool, idle: bool) -> Result<Output> {
-    let c = app.find(game)?;
+    let set = app.find(game)?;
     let engine = app.engine(idle)?;
     let recovered = recovered(&engine);
     let (changes, pre) = if dry {
-        (engine.preview(&c.set, id)?, None)
+        (engine.preview(&set, id)?, None)
     } else {
-        let r = engine.restore(&c.set, id).map_err(|e| explain_unknown(e, idle))?;
+        let r = engine.restore(&set, id).map_err(|e| explain_unknown(e, idle))?;
         (r.changes, Some(r.pre_restore))
     };
     let mut text = String::new();
@@ -193,7 +194,7 @@ fn restore(app: &mut App, game: &GameArgs, id: &str, dry: bool, idle: bool) -> R
         writeln!(text, "{:?}  {}", ch.kind, ch.path.display())?;
     }
     if let Some(p) = &pre {
-        writeln!(text, "Undo with: saveharbour restore {} {p}", c.set.game_id)?;
+        writeln!(text, "Undo with: saveharbour restore {} {p}", set.game_id)?;
     }
     Output::ok(
         text,
@@ -286,6 +287,7 @@ fn overrides(app: &mut App, action: Override) -> Result<Output> {
         Override::Reset { game } => (game, None),
     };
     let json = json!({ "game": id, "override": value });
-    app.config.save_game(&app.config_path, &Fsx::default(), &id, value)?;
+    let path = app.config_path.clone();
+    app.config.save_game(&path, &Fsx::default(), &id, value)?;
     Output::ok(id, json)
 }

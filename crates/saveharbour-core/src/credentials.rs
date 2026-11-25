@@ -228,6 +228,18 @@ impl CredentialStore {
         Ok(Source::Fallback)
     }
 
+    /// Store credentials in the keyring or not at all.
+    pub fn store_in_keyring(&self, name: &str, value: &Credentials) -> Result<()> {
+        check_ref(name)?;
+        let text =
+            serde_json::to_string(&value.to_raw()).map_err(|_| Error::parse(name, "encoding"))?;
+        self.keyring.set(name, &text.into()).map_err(|e| {
+            Error::Invalid(format!("the OS keyring cannot be used ({}); nothing was saved", e.0))
+        })?;
+        // Do not leave a plain-text copy behind.
+        self.remove_from_file(name)
+    }
+
     /// Forget credentials in both places. Returns false if the keyring could not
     /// be asked, and so may still hold a copy.
     pub fn delete(&self, name: &str) -> Result<bool> {

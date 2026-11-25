@@ -132,6 +132,20 @@ fn file_is_the_fallback_and_says_so() {
 }
 
 #[test]
+fn keyring_only_never_falls_back_to_the_file() {
+    let fx = Fx::new(true);
+    let e = fx.store.store_in_keyring(REF, &s3("hunter2")).unwrap_err();
+    assert!(!fx.file.exists() && !e.to_string().contains("hunter2"), "{e}");
+    // An old plain-text copy goes once the keyring has it.
+    fx.store.store(REF, &s3("old")).unwrap();
+    *fx.keyring.broken.lock().unwrap() = false;
+    fx.store.store_in_keyring(REF, &s3("new")).unwrap();
+    assert!(!fx.file.exists());
+    let (c, source) = fx.store.resolve(REF).unwrap();
+    assert_eq!((secret_of(&c), source), ("new", Source::Keyring));
+}
+
+#[test]
 fn missing_credentials_are_explained() {
     for (broken, why) in [(true, "no Secret Service"), (false, "not in the OS keyring")] {
         let e = Fx::new(broken).store.resolve(REF).unwrap_err();
@@ -211,6 +225,7 @@ fn config_round_trips() {
         manifest: ManifestConfig { rev: Some("abc".into()) },
         store: StoreConfig { path: Some("/x/store".into()) },
         backend: Some(s3_config()),
+        desktop: DesktopConfig { sync_paused: true, ..Default::default() },
     };
     let text = toml::to_string(&config).unwrap();
     assert_eq!(toml::from_str::<Config>(&text).unwrap(), config);
@@ -226,6 +241,8 @@ fn saving_a_backend_keeps_the_rest_and_holds_no_secret() {
     let mut config = Config::load(&file).unwrap();
     assert_eq!(config.backend, None);
     config.save_backend(&file, &Fsx::default(), s3_config()).unwrap();
+    let desktop = DesktopConfig { auto_snapshot: false, ..Default::default() };
+    config.save_desktop(&file, &Fsx::default(), desktop).unwrap();
     let text = fs::read_to_string(&file).unwrap();
     assert!(text.contains("# mine") && text.contains("auto_on_exit = true # keep"), "{text}");
     assert!(text.contains("credential_ref") && !text.contains("secret"), "{text}");

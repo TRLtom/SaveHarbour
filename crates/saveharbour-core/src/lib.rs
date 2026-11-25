@@ -23,6 +23,7 @@ pub mod resolve;
 pub mod restore;
 pub mod seam;
 pub mod secret;
+pub mod setup;
 pub mod skew;
 pub mod store;
 pub mod sync;

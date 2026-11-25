@@ -8,10 +8,12 @@
 mod decide;
 mod history;
 mod remote;
+mod review;
 mod state;
 mod status;
 
 pub use decide::{CLEAR_WINNER, Decision, Facts, Relation, Side, decide};
+pub use review::{Review, ReviewSide, review};
 pub use state::Conflict;
 pub use status::{Action, BackendStatus, GameState, GameStatus, SyncStatus};
 
