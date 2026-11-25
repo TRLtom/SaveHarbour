@@ -1,0 +1,12 @@
+ok    config       ROOT/cfg/config.toml
+ok    store        ROOT/store is writable
+ok    disk         N MB free
+ok    lock         free
+ok    watch        not running
+ok    backend      sN
+ok    keyring      available
+ok    credentials  in the OS keyring
+ok    rclone       vN.N.N (rclone)
+FAIL  connection   storage backend: connection refused
+WARN  last sync    N-N-NTN:N:N.NZ: backend
+N failed, N warnings

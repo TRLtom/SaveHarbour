@@ -19,6 +19,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] } # SIGTERM/SIGINT and Windows console events, no unsafe here
 dirs = "7"
+rpassword = "7" # hidden input on Unix and Windows without unsafe here
 saveharbour-core = { path = "../saveharbour-core", features = ["fetch", "keyring", "remote"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

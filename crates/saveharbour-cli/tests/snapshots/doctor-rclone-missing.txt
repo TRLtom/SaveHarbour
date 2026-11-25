@@ -1,0 +1,12 @@
+ok    config       ROOT/cfg/config.toml
+WARN  store        ROOT/store does not exist yet; the first snapshot creates it
+ok    disk         N MB free
+ok    lock         free
+ok    watch        not running
+ok    backend      sN
+ok    keyring      available
+ok    credentials  in the OS keyring
+FAIL  rclone       storage backend unavailable: rclone was not found; install it, or set RCLONE_BIN to its path
+skip  connection   needs credentials and rclone
+skip  last sync    none by this program
+N failed, N warnings

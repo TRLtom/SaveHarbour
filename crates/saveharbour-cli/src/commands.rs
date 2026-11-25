@@ -24,13 +24,18 @@ pub struct Output {
 }
 
 impl Output {
-    fn ok(text: impl Into<String>, json: Value) -> Result<Self> {
+    /// Success.
+    pub fn ok(text: impl Into<String>, json: Value) -> Result<Self> {
         Ok(Self { text: text.into().trim_end().to_owned(), json, code: 0 })
     }
 }
 
 /// Run one command.
 pub fn run(mut args: Cli) -> Result<Output> {
+    if matches!(args.command, Command::Doctor) {
+        let (app, broken) = App::lenient(&mut args)?;
+        return crate::doctor::doctor(&app, broken);
+    }
     let mut app = App::new(&mut args)?;
     match args.command {
         Command::Scan { offline, refresh, all } => scan(&mut app, offline, refresh, all),
@@ -52,11 +57,18 @@ pub fn run(mut args: Cli) -> Result<Output> {
         Command::Verify => verify(&app),
         Command::Gc { dry_run, retention } => gc(&app, dry_run, retention),
         Command::Override { action } => overrides(&mut app, action),
+        Command::Backend { action } => crate::backend::backend(&mut app, action),
+        Command::Sync { games, idle } => {
+            crate::sync::sync(&mut app, &games, idle.assume_not_running)
+        }
+        Command::Conflict { action } => crate::conflict::conflict(&mut app, action),
+        Command::Doctor => unreachable!("handled above"),
+        Command::Devices { action } => crate::devices::devices(&app, action),
     }
 }
 
 /// Report what recovery did at start-up. Never silent.
-fn recovered(engine: &Engine) -> Value {
+pub fn recovered(engine: &Engine) -> Value {
     let mut out = Vec::new();
     for (game, r) in engine.recovered() {
         match r {
@@ -73,7 +85,8 @@ fn recovered(engine: &Engine) -> Value {
     Value::Array(out)
 }
 
-fn explain_unknown(e: Error, assumed: bool) -> anyhow::Error {
+/// Say what to do about a game that may be running.
+pub fn explain_unknown(e: Error, assumed: bool) -> anyhow::Error {
     let running = matches!(&e, Error::GameRunning { .. })
         || matches!(&e, Error::RecoveryPending { cause, .. }
             if matches!(**cause, Error::GameRunning { .. }));

@@ -1,7 +1,13 @@
 //! Wiring: the core's [`Setup`] plus what command line and tests add.
 
 use crate::args::{Cli, GameArgs};
+use crate::remote::Remote;
 use anyhow::Result;
+use saveharbour_core::Error;
+use saveharbour_core::backend::Interrupt;
+use saveharbour_core::backend::rclone::{self, RcloneBackend};
+use saveharbour_core::config::BackendKind;
+use saveharbour_core::credentials::{CredentialStore, OsKeyring};
 use saveharbour_core::discovery::Discovery;
 use saveharbour_core::engine::Engine;
 use saveharbour_core::model::SaveSet;
@@ -10,11 +16,14 @@ use saveharbour_core::setup::{Dirs, Setup};
 use saveharbour_core::watch::{Listing, Timing};
 use std::ffi::OsString;
 use std::ops::{Deref, DerefMut};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Resolved environment of one invocation.
 pub struct App {
     setup: Setup,
+    verbose: bool,
+    pub(crate) interrupt: Interrupt,
     #[cfg(debug_assertions)]
     debug: crate::debug::DebugArgs,
 }
@@ -35,16 +44,84 @@ impl DerefMut for App {
 impl App {
     /// Resolve directories and load the configuration. Refuses root.
     pub fn new(args: &mut Cli) -> Result<Self> {
+        match Self::lenient(args)? {
+            (app, None) => Ok(app),
+            (_, Some(e)) => Err(e.into()),
+        }
+    }
+
+    /// Also with a broken configuration, which is returned. For `doctor`.
+    pub fn lenient(args: &mut Cli) -> Result<(Self, Option<Error>)> {
         let dirs = Dirs {
             config: args.config.take(),
             state: args.state_dir.take(),
             store: args.store.take(),
         };
-        Ok(Self {
-            setup: Setup::new(dirs)?,
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+        let (mut setup, broken) = Setup::lenient(dirs)?;
+        #[cfg(debug_assertions)]
+        if let Some(home) = &args.debug.fake_home {
+            setup.host.home.clone_from(home);
+        }
+        let app = Self {
+            setup,
+            verbose: args.verbose,
+            interrupt: Interrupt::default(),
             #[cfg(debug_assertions)]
             debug: std::mem::take(&mut args.debug),
-        })
+        };
+        app.note(format_args!("config {}", app.config_path.display()));
+        app.note(format_args!("state {}", app.state_dir.display()));
+        app.note(format_args!("store {}", app.store_dir.display()));
+        Ok((app, broken))
+    }
+
+    /// `--verbose` output.
+    pub fn note(&self, what: std::fmt::Arguments<'_>) {
+        if self.verbose {
+            eprintln!("verbose: {what}");
+        }
+    }
+
+    /// Where credentials are kept.
+    pub fn credentials(&self) -> CredentialStore {
+        #[cfg(debug_assertions)]
+        if let Some(file) = &self.debug.fake_keyring {
+            return self.setup.credentials(Box::new(crate::debug::FakeKeyring::new(file)));
+        }
+        self.setup.credentials(Box::new(OsKeyring))
+    }
+
+    /// Path and version of rclone.
+    pub fn rclone(&self) -> saveharbour_core::Result<(PathBuf, String)> {
+        #[cfg(debug_assertions)]
+        if let Some(v) = &self.debug.fake_rclone {
+            return Ok(("rclone".into(), v.clone()));
+        }
+        let bin = rclone::find()?;
+        let version = rclone::version(&bin)?;
+        Ok((bin, version))
+    }
+
+    /// The remote backend; `None` if none is set up. A configuration that cannot
+    /// be used is [`Error::Invalid`].
+    pub fn remote(&self) -> saveharbour_core::Result<Option<Remote>> {
+        let Some(b) = self.config.backend.as_ref().filter(|b| b.kind != BackendKind::Local) else {
+            return Ok(None);
+        };
+        b.validate()?;
+        let name = b.credential_ref.as_deref().unwrap_or_default();
+        let (credentials, source) = self.credentials().resolve(name)?;
+        self.note(format_args!("credentials {name} from {source:?}"));
+        #[cfg(debug_assertions)]
+        if let Some(dir) = &self.debug.fake_backend {
+            drop(credentials);
+            let fake = crate::debug::FakeBackend::new(dir, self.debug.fake_backend_fail);
+            return Ok(Some(Remote::new(Arc::new(fake), None, &self.interrupt, self.verbose)));
+        }
+        let sidecar = Arc::new(RcloneBackend::new(b, credentials)?);
+        let inner = sidecar.clone();
+        Ok(Some(Remote::new(inner, Some(sidecar), &self.interrupt, self.verbose)))
     }
 
     /// Update the cached manifest. Failure is a warning: the cache still works.

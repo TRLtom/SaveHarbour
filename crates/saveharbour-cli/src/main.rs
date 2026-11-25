@@ -2,9 +2,15 @@
 
 mod app;
 mod args;
+mod backend;
 mod commands;
+mod conflict;
 #[cfg(debug_assertions)]
 mod debug;
+mod devices;
+mod doctor;
+mod remote;
+mod sync;
 mod watch;
 
 use clap::Parser;
@@ -45,13 +51,16 @@ fn exit_code(e: &anyhow::Error) -> u8 {
     e.downcast_ref::<Error>().map_or(1, core_code)
 }
 
-fn core_code(e: &Error) -> u8 {
+pub(crate) fn core_code(e: &Error) -> u8 {
     match e {
         Error::Invalid(_) | Error::NotFound(_) => 2,
         Error::GameRunning { .. } => 10,
         Error::Integrity(_) => 30,
         Error::DiskSpace { .. } => 40,
         Error::Io { source, .. } if source.kind() == std::io::ErrorKind::StorageFull => 40,
+        Error::Backend { .. } | Error::BackendUnavailable(_) => 20,
+        Error::CredentialsRejected(_) | Error::CredentialsMissing(_) => 21,
+        Error::QuotaExceeded(_) => 40,
         Error::RecoveryPending { cause, .. } => core_code(cause),
         _ => 1,
     }
