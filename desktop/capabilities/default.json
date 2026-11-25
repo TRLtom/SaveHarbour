@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The window only listens for changes; everything else goes through the app's own commands.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

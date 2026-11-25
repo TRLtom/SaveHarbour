@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/saveharbour-core", "crates/saveharbour-cli"]
+members = ["crates/saveharbour-core", "crates/saveharbour-cli", "desktop"]
+# The desktop app needs WebKitGTK to build on Linux; the engine and CLI must not.
+default-members = ["crates/saveharbour-core", "crates/saveharbour-cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,3 +17,11 @@ missing_docs = "warn"
 
 [profile.release]
 lto = "thin"
+
+# `cargo build --profile release-desktop -p saveharbour-desktop`: size over speed.
+[profile.release-desktop]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+strip = "symbols"

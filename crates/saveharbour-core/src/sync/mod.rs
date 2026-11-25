@@ -138,6 +138,11 @@ impl Syncer {
         self.policy.reset();
     }
 
+    /// Whether nothing keeps the next sync from using the backend.
+    pub fn is_ready(&self) -> bool {
+        self.policy.state() == RetryState::Ready
+    }
+
     /// Current status.
     pub fn status(&self, engine: &Engine) -> Result<SyncStatus> {
         let state = load_state(engine)?;

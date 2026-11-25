@@ -1,0 +1,32 @@
+[package]
+name = "saveharbour-desktop"
+description = "SaveHarbour desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Serve ui/ from the binary instead of a dev server. Packaging turns this on.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ctrlc = { version = "3", features = ["termination"] } # logout is an orderly quit
+saveharbour-core = { path = "../crates/saveharbour-core", features = ["fetch", "keyring", "remote"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+time = { version = "0.3", features = ["formatting", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"

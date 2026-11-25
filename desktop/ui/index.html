@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>SaveHarbour</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>SaveHarbour</h1>
+      <p id="summary" role="status"></p>
+      <nav>
+        <button data-page="status">Status</button>
+        <button data-page="library">Library</button>
+        <button data-page="conflicts">Conflicts</button>
+        <button data-page="settings">Settings</button>
+      </nav>
+    </header>
+    <p id="note" role="alert" hidden></p>
+    <main>
+      <section id="status"></section>
+      <section id="library" hidden></section>
+      <section id="conflicts" hidden></section>
+      <section id="settings" hidden>
+        <form id="backend">
+          <h2>Storage</h2>
+          <label>Kind
+            <select name="kind">
+              <option value="local">This computer only</option>
+              <option value="webdav">WebDAV (Nextcloud and others)</option>
+              <option value="s3">S3-compatible</option>
+            </select>
+          </label>
+          <div class="remote">
+            <label>Endpoint <input name="endpoint" type="url" placeholder="https://" autocomplete="off" /></label>
+            <p class="warn" id="plain-http" hidden>This address is not encrypted. Your credentials could be read on the way.</p>
+            <label class="s3">Bucket <input name="bucket" autocomplete="off" /></label>
+            <label>Prefix <input name="prefix" placeholder="optional folder" autocomplete="off" /></label>
+            <label class="s3">Region <input name="region" placeholder="optional" autocomplete="off" /></label>
+            <label class="s3">Provider <input name="provider" placeholder="Other" autocomplete="off" /></label>
+            <label class="webdav">Server software <input name="vendor" placeholder="other" autocomplete="off" /></label>
+            <label><span id="user-label">User</span> <input name="user" autocomplete="off" spellcheck="false" /></label>
+            <label><span id="secret-label">Password</span> <input name="secret" type="password" autocomplete="off" /></label>
+            <p id="stored"></p>
+          </div>
+          <button>Save storage</button>
+        </form>
+        <form id="desktop">
+          <h2>On this computer</h2>
+          <label class="check"><input type="checkbox" name="auto_snapshot" /> Back up games when they close</label>
+          <label class="check"><input type="checkbox" name="autostart" /> Start when I log in</label>
+          <label>Keep
+            <select name="retention">
+              <option value="keep-all">Every backup</option>
+              <option value="free">The latest backup per game, and recent safety copies</option>
+            </select>
+          </label>
+          <button>Save</button>
+        </form>
+      </section>
+    </main>
+    <dialog id="confirm">
+      <form method="dialog">
+        <h2></h2>
+        <div class="body"></div>
+        <label class="check" id="closed"><input type="checkbox" /> The game is closed. SaveHarbour cannot tell by itself.</label>
+        <menu>
+          <button value="cancel" autofocus>Cancel</button>
+          <button value="ok" class="go"></button>
+        </menu>
+      </form>
+    </dialog>
+  </body>
+</html>
