@@ -385,7 +385,7 @@
         Install <a href="https://deckbrew.xyz">Decky Loader</a>, then install the
         SaveHarbour plugin. From Desktop Mode:
       </p>
-      <pre><code>curl -fsSLO https://raw.githubusercontent.com/TRLtom/SaveHarbour/main/scripts/install.sh
+      <pre><code>curl -fsSLO https://github.com/TRLtom/SaveHarbour/releases/latest/download/install.sh
 less install.sh
 bash install.sh --decky</code></pre>
       <p class="small dim">
@@ -395,7 +395,7 @@ bash install.sh --decky</code></pre>
       </p>
 
       <h3>Linux</h3>
-      <pre><code>curl -fsSLO https://raw.githubusercontent.com/TRLtom/SaveHarbour/main/scripts/install.sh
+      <pre><code>curl -fsSLO https://github.com/TRLtom/SaveHarbour/releases/latest/download/install.sh
 less install.sh
 bash install.sh</code></pre>
       <p class="small dim">
@@ -407,10 +407,10 @@ bash install.sh</code></pre>
       <h3>Windows</h3>
       <p>
         The command-line tool builds and is tested on Windows. Download
-        <code>install.ps1</code> from
-        <a href="https://github.com/TRLtom/SaveHarbour/releases">Releases</a>, then:
+        <code>install.ps1</code> from the newest release, then run it:
       </p>
-      <pre><code>powershell -ExecutionPolicy Bypass -File .\install.ps1</code></pre>
+      <pre><code>curl.exe -fsSLO https://github.com/TRLtom/SaveHarbour/releases/latest/download/install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1</code></pre>
       <p class="small dim">
         It installs to <code>%LOCALAPPDATA%\Programs\SaveHarbour</code> and adds
         that folder to your user PATH. The desktop app does not have a Windows
