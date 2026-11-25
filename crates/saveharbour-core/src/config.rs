@@ -32,31 +32,130 @@ pub struct GameOverride {
 }
 
 /// Manifest settings.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ManifestConfig {
     /// Pinned upstream revision.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rev: Option<String>,
 }
 
 /// Store settings.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StoreConfig {
     /// Local store folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
 }
 
 /// Device settings.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DeviceConfig {
     /// Display name.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
 
+/// Kind of storage backend.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackendKind {
+    /// The local store only.
+    #[default]
+    Local,
+    /// WebDAV, through rclone.
+    Webdav,
+    /// S3-compatible, through rclone.
+    S3,
+}
+
+/// `[backend]`. Secrets are referred to by `credential_ref`, never stored here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackendConfig {
+    /// Which backend.
+    pub kind: BackendKind,
+    /// Server URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    /// S3 bucket.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<String>,
+    /// Folder within the bucket or share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    /// S3 region.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// rclone's name for the S3 provider; `Other` if unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// rclone's name for the WebDAV server software; `other` if unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<String>,
+    /// Name of the credentials, e.g. `saveharbour/s3/default`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credential_ref: Option<String>,
+    /// Keys this version does not know. Values are dropped: they may be secrets.
+    #[serde(flatten, skip_serializing)]
+    pub unknown: BTreeMap<String, serde::de::IgnoredAny>,
+}
+
+impl BackendConfig {
+    /// Check that the section is complete and holds no secrets.
+    pub fn validate(&self) -> Result<()> {
+        let bad = |why: String| Err(Error::Invalid(format!("[backend]: {why}")));
+        if let Some(key) = self.unknown.keys().next() {
+            return bad(format!(
+                "unknown setting `{key}`; secrets do not belong in config.toml, use credential_ref"
+            ));
+        }
+        if self.kind == BackendKind::Local {
+            return Ok(());
+        }
+        // The values are not repeated: a URL may have a password in it.
+        let Some(rest) = self
+            .endpoint
+            .as_deref()
+            .and_then(|e| e.strip_prefix("https://").or_else(|| e.strip_prefix("http://")))
+        else {
+            return bad("endpoint must be an http(s) URL".into());
+        };
+        let plain = |s: &str| s.chars().all(|c| c.is_ascii_graphic());
+        if rest.is_empty() || !plain(rest) || rest.contains(['@', '?', '#']) {
+            return bad("endpoint must be a plain URL without user, password or query".into());
+        }
+        if self.kind == BackendKind::S3 && !self.bucket.as_deref().is_some_and(valid_bucket) {
+            return bad("bucket is missing or not a valid bucket name".into());
+        }
+        let prefix = self.prefix.as_deref().unwrap_or_default();
+        crate::backend::check_prefix(prefix.trim_matches('/'))
+            .map_err(|_| Error::Invalid("[backend]: prefix is not usable".into()))?;
+        let word = |s: &str| {
+            !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        };
+        for v in [&self.region, &self.provider, &self.vendor].into_iter().flatten() {
+            if !word(v) {
+                return bad("region, provider and vendor must be simple names".into());
+            }
+        }
+        match &self.credential_ref {
+            Some(r) => crate::credentials::check_ref(r),
+            None => bad("credential_ref is missing".into()),
+        }
+    }
+}
+
+fn valid_bucket(b: &str) -> bool {
+    !b.is_empty()
+        && !b.contains("..")
+        && b.bytes().all(|c| c.is_ascii_alphanumeric() || b".-_".contains(&c))
+}
+
 /// Parsed configuration. Sections owned by other components are preserved.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     /// Per-game overrides.
@@ -67,17 +166,32 @@ pub struct Config {
     pub manifest: ManifestConfig,
     /// Store settings.
     pub store: StoreConfig,
+    /// Remote storage. Not validated on load, so that a bad entry cannot get in
+    /// the way of local backups; see [`BackendConfig::validate`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backend: Option<BackendConfig>,
 }
 
 impl Config {
     /// Load; a missing file is an empty config, a broken one is an error.
     pub fn load(path: &Path) -> Result<Self> {
-        toml::from_str(&read(path)?).map_err(|e| Error::parse("config.toml", e))
+        toml::from_str(&read(path)?).map_err(|e| Error::parse("config.toml", e.message()))
     }
 
     /// Override for a game, or the default.
     pub fn game(&self, id: &str) -> GameOverride {
         self.games.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Persist `[backend]`, leaving the rest of the file untouched.
+    pub fn save_backend(&mut self, path: &Path, fsx: &Fsx, value: BackendConfig) -> Result<()> {
+        value.validate()?;
+        let mut doc = parse_document(path)?;
+        let t = toml_edit::ser::to_document(&value).map_err(|e| Error::parse("backend", e))?;
+        doc.insert("backend", toml_edit::Item::Table(t.as_table().clone()));
+        fsx.write_bytes(Site::Config, path, doc.to_string().as_bytes())?;
+        self.backend = Some(value);
+        Ok(())
     }
 
     /// Persist one game's override (or remove it), leaving the rest of the file,
@@ -92,8 +206,7 @@ impl Config {
         if !valid_id(id) {
             return Err(Error::Invalid(format!("game id {id:?}")));
         }
-        let mut doc: toml_edit::DocumentMut =
-            read(path)?.parse().map_err(|e| Error::parse("config.toml", e))?;
+        let mut doc: toml_edit::DocumentMut = parse_document(path)?;
         let games = doc.entry("games").or_insert_with(|| {
             let mut t = toml_edit::Table::new();
             t.set_implicit(true);
@@ -118,6 +231,11 @@ impl Config {
         };
         Ok(())
     }
+}
+
+/// Without toml's source snippet, which could quote something secret.
+fn parse_document(path: &Path) -> Result<toml_edit::DocumentMut> {
+    read(path)?.parse().map_err(|e: toml_edit::TomlError| Error::parse("config.toml", e.message()))
 }
 
 fn read(path: &Path) -> Result<String> {

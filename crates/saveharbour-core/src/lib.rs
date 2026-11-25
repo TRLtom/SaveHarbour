@@ -4,11 +4,13 @@
 //! - only [`fsx`] mutates the filesystem;
 //! - only [`restore`] can build the writer that changes save roots;
 //! - [`store`] does not depend on [`platform`];
-//! - [`discovery`] and [`resolve`] are read-only.
+//! - [`discovery`] and [`resolve`] are read-only;
+//! - secrets are only opened where they are stored or handed to rclone.
 
 pub mod backend;
 mod capture;
 pub mod config;
+pub mod credentials;
 pub mod discovery;
 pub mod engine;
 mod error;

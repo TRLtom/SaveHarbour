@@ -13,6 +13,8 @@ workspace = true
 [features]
 # Network access for the one permitted fetch: the Ludusavi manifest.
 fetch = ["dep:ureq"]
+# Credentials in Windows Credential Manager / Secret Service.
+keyring = ["dep:keyring"]
 
 [dependencies]
 blake3 = "1"
@@ -32,6 +34,17 @@ zstd = "0.14"
 ulid = "3"
 ureq = { version = "3", optional = true }
 uuid = { version = "1", features = ["v4"] }
+
+# Version 3 because it can talk to Secret Service without an async runtime, and
+# with libdbus compiled in, which the static Deck build needs.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3.6", optional = true, default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
+[target.'cfg(windows)'.dependencies.keyring]
+version = "3.6"
+optional = true
+default-features = false
+features = ["windows-native"]
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process"] }
