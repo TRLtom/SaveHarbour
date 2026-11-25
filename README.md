@@ -5,6 +5,7 @@ gaming. This repository is the open (MIT) engine plus a thin CLI.
 
 - `crates/saveharbour-core`: all logic
 - `crates/saveharbour-cli`: the `saveharbour` binary
+- `desktop`: window and tray for Windows and Linux (Tauri 2)
 
 ## Build and test
 
@@ -16,6 +17,15 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 Tests never use the network. There is no telemetry. The only network request is
 the Ludusavi manifest download by `scan` (skip it with `scan --offline`).
+
+The desktop app is not built by default. On Linux it needs
+`libwebkit2gtk-4.1-dev` and `libayatana-appindicator3-dev`:
+
+```sh
+cargo build --profile release-desktop -p saveharbour-desktop
+cargo test --all
+node --test desktop/test/*.mjs
+```
 
 ## Use
 

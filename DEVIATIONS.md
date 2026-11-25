@@ -114,6 +114,30 @@ differ. Each line: the call, then why.
 - **The device id stays a v4 UUID** (122 random bits). A name in `device.json` wins over `config.toml`.
 - **Windows was type-checked and linted only** (no Windows linker here); CI runs the tests there.
 
+## Desktop app (D19–D20, 2026-11-25)
+
+- **In this MIT workspace** (brief); §15 has it in the closed part. Plain HTML and JS instead of §12's shared React: no bundler, and nothing to keep in step with Decky's UI kit.
+- **The app runs the engine in its own process**, not through a daemon with RPC (§5's drawing): there is no RPC, and the brief asks for the library API.
+- **Wiring both front ends need moved from the CLI to `core::setup`**, and finding games in a child process to `core::watch`. New in core: `Interruptible`, `Unreachable`, `sync::review`, `[desktop]` settings, `store_in_keyring`, `Syncer::is_ready`. Snapshot format and sync algorithm are unchanged.
+- **First caller of sync** (FR-15): at start, after snapshots, every 15 minutes, and on request.
+- **Sync never blocks a restore:** the backend is asked before the engine is opened; during a transfer, whoever needs the engine interrupts sync, which starts over later. An operation left behind may still complete on the backend; no other sync starts until it has ended.
+- **`watch.lock` decides who works in the background.** If the CLI or another session has it, the app neither watches nor syncs, not even on request, and says so; snapshot, restore and conflict choices still work. If the app has it, `saveharbour watch` is refused. It is held for sync alone too, and free when both are off or paused.
+- **The CLI and the Decky plugin get `locked` while the app is transferring.**
+- **"Pause sync" leaves automatic snapshots on.** While paused, pending counts and conflicts are those last seen, so after a start in paused state none are shown.
+- **Credentials go to the keyring or are not saved.** The core's `credentials.toml` fallback is read but never written here (brief: keyring only), so a Linux desktop without Secret Service cannot set up a remote in the app.
+- **Another endpoint or kind needs new credentials**: a stored password is not sent to a server it was not entered for.
+- **`game_running` can be overruled by a checkbox, per operation**, like `--assume-not-running`: never for a game that is seen running.
+- **Automatic snapshots are on by default**, as with `watch`. Retention `free` is opt-in, confirmed, and runs daily.
+- **The app updates the game list at start** (at most weekly), like `scan`: there is no terminal to run it from.
+- **Amber is for what passes by itself or waits for a choice** (pending, unreachable, conflict, skew); red for what does not (credentials, quota, no rclone, damaged or failed snapshots). The shape differs as well as the colour.
+- **Closing hides the window even if no tray icon is visible** (GNOME without an extension). A second launch brings it back.
+- **The other device's name is not shown in conflicts**, only its id: names are on the backend and not kept locally.
+- **Not a default workspace member**, so the CLI and the static Deck build do not need WebKitGTK. `cargo test --all` does.
+- **`release-desktop` profile:** 11.6 MB on Linux, against 25.6 MB with `release`.
+- **Windows was type-checked and linted with a stand-in C toolchain**, never linked or run. CI compiles the tests there but does not run them: test binaries lack the manifest the GUI libraries need. Logout on Windows is not an orderly quit, so a pending exit snapshot can be missed.
+- **No notifications, installer or signing** (§14): not in the brief.
+- **Not verified:** the tray icon on a real desktop, a real rclone, a real keyring, the conflict screen with a live conflict.
+
 ## Data and discovery
 
 - **No `index.sqlite` / `reindex` yet.** §6 calls it a disposable cache. `rusqlite` is used to read Lutris and GOG databases.
