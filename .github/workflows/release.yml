@@ -1,0 +1,277 @@
+# Build and publish a release from a tag. Nothing here is signed; the checksum
+# file is the integrity check, and scripts/install.sh verifies it before use.
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# Assets, per release:
+#   saveharbour-<ver>-x86_64-unknown-linux-musl.tar.gz   (static, SteamOS-safe)
+#   saveharbour-<ver>-aarch64-unknown-linux-musl.tar.gz  (experimental)
+#   saveharbour-<ver>-x86_64-pc-windows-msvc.zip
+#   saveharbour-decky-v<ver>.zip                         (Decky plugin + engine)
+#   SHA256SUMS
+# plus unversioned aliases of the same files, so /releases/latest/download/<name>
+# works without knowing the version.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # A tag must not publish something that would have failed CI.
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      semver: ${{ steps.v.outputs.semver }}
+      stamp: ${{ steps.v.outputs.stamp }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          semver=$(bash scripts/stamp-version.sh --semver "$GITHUB_REF_NAME")
+          stamp=$(bash scripts/stamp-version.sh --print "$GITHUB_REF_NAME" "${GITHUB_SHA::7}")
+          echo "semver=$semver" >> "$GITHUB_OUTPUT"
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          case "$semver" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  linux-x86_64:
+    needs: [checks, version]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - name: musl target and C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+      - name: Stamp the tag's version
+        run: bash scripts/stamp-version.sh "$GITHUB_REF_NAME" "${GITHUB_SHA::7}"
+      - name: Build static
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          AR_x86_64_unknown_linux_musl: ar
+        run: cargo build --release --target x86_64-unknown-linux-musl
+      - name: Package
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release/saveharbour
+          file "$bin"
+          file "$bin" | grep -q "static" || { echo "not statically linked" >&2; exit 1; }
+          strip "$bin"
+          "$bin" --version
+
+          name="saveharbour-$VERSION-x86_64-unknown-linux-musl"
+          mkdir -p "dist/$name"
+          cp "$bin" "dist/$name/saveharbour"
+          cp LICENSE README.md "dist/$name/"
+          chmod 0755 "dist/$name/saveharbour"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+
+          # Stable alias for /releases/latest/download/.
+          cp "dist/$name.tar.gz" "dist/saveharbour-x86_64-unknown-linux-musl.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # Cheap because GitHub hosts arm64 runners for public repositories. It is
+  # marked experimental in the README and the installer: no device has run it.
+  linux-aarch64:
+    needs: [checks, version]
+    runs-on: ubuntu-24.04-arm
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - name: musl target and C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add aarch64-unknown-linux-musl
+      - name: Stamp the tag's version
+        run: bash scripts/stamp-version.sh "$GITHUB_REF_NAME" "${GITHUB_SHA::7}"
+      - name: Build static
+        env:
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          AR_aarch64_unknown_linux_musl: ar
+        run: cargo build --release --target aarch64-unknown-linux-musl
+      - name: Package
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          bin=target/aarch64-unknown-linux-musl/release/saveharbour
+          file "$bin"
+          strip "$bin" || true
+
+          name="saveharbour-$VERSION-aarch64-unknown-linux-musl"
+          mkdir -p "dist/$name"
+          cp "$bin" "dist/$name/saveharbour"
+          cp LICENSE README.md "dist/$name/"
+          chmod 0755 "dist/$name/saveharbour"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          cp "dist/$name.tar.gz" "dist/saveharbour-aarch64-unknown-linux-musl.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows-x86_64:
+    needs: [checks, version]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - name: Stamp the tag's version
+        run: bash scripts/stamp-version.sh "$GITHUB_REF_NAME" "${GITHUB_SHA::7}"
+      - name: Build
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Package
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          stage="dist/saveharbour-$VERSION-x86_64-pc-windows-msvc"
+          mkdir -p "$stage"
+          cp target/x86_64-pc-windows-msvc/release/saveharbour.exe "$stage/"
+          cp LICENSE README.md "$stage/"
+          (cd "$stage" && 7z a -tzip "../../saveharbour-$VERSION-x86_64-pc-windows-msvc.zip" . >/dev/null)
+          cp "dist/saveharbour-$VERSION-x86_64-pc-windows-msvc.zip" "dist/saveharbour-x86_64-pc-windows-msvc.zip"
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  decky-plugin:
+    needs: [checks, version, linux-x86_64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The static engine from the Linux job
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist
+      - name: Put the engine where package-plugin.sh expects it
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          mkdir -p target/x86_64-unknown-linux-musl/release
+          tar -xzf "dist/saveharbour-$VERSION-x86_64-unknown-linux-musl.tar.gz" -C /tmp
+          cp "/tmp/saveharbour-$VERSION-x86_64-unknown-linux-musl/saveharbour" \
+             target/x86_64-unknown-linux-musl/release/saveharbour
+          chmod 0755 target/x86_64-unknown-linux-musl/release/saveharbour
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and test the panel
+        working-directory: plugin
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Stamp the tag's version into package.json
+        run: bash scripts/stamp-version.sh "$GITHUB_REF_NAME" "${GITHUB_SHA::7}"
+      - name: Assemble the plugin zip
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          bash scripts/package-plugin.sh
+          zip="saveharbour-decky-v$VERSION.zip"
+          [ -f "$zip" ] || { echo "package-plugin.sh did not write $zip" >&2; exit 1; }
+          mkdir -p dist
+          mv "$zip" dist/
+          cp "dist/$zip" dist/saveharbour-decky.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decky-plugin
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [version, linux-x86_64, linux-aarch64, windows-x86_64, decky-plugin]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: SHA256SUMS over every asset
+        run: |
+          cd dist
+          # The checksum file must not list itself.
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort |
+            xargs sha256sum > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release notes
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          cat > notes.md <<EOF
+          SaveHarbour $VERSION
+
+          The engine and the Decky plugin are the free, MIT-licensed part. The
+          desktop app and multi-device sync are not part of this release.
+
+          Linux (SteamOS included, static binary, no root needed):
+
+              curl -fsSLO https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/install.sh
+              less install.sh
+              bash install.sh
+
+          Or download an asset below and check it by hand:
+
+              sha256sum -c SHA256SUMS --ignore-missing
+
+          Windows:
+
+              powershell -ExecutionPolicy Bypass -File .\\install.ps1
+              (download install.ps1 from the assets below first)
+
+          Steam Deck: install the Decky plugin zip below, or run
+          \`bash install.sh --decky\`. Decky Loader must already be installed.
+
+          Every asset is listed in SHA256SUMS. Nothing is code-signed.
+          EOF
+          cat notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.semver }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          args=(--title "SaveHarbour $VERSION" --notes-file notes.md)
+          [ "$PRERELEASE" = "true" ] && args+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" dist/* "${args[@]}"
