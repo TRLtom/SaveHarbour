@@ -12,7 +12,13 @@ output and a line-delimited event stream on stdout. Nothing else is shared.
 ```
 plugin.json      Decky metadata (no `root` flag: the plugin runs as `deck`)
 main.py          backend; spawns bin/saveharbour, keeps a ring of events
-src/index.tsx    QAM panel (React, @decky/ui)
+src/copy.ts      every word the panel shows; edit copy here
+src/wire.ts      reads what the backend sends, whatever it sends
+src/state.ts     state machine (pure)
+src/view.ts      what to show for a state (pure)
+src/store.ts     calls the backend, polls, holds the state
+src/index.tsx    QAM panel (React, @decky/ui): layout only
+test/            unit tests, backend tests, render test of the bundle
 bin/saveharbour  the static engine, copied in when packaging
 dist/index.js    built by `npm run build`
 ```
@@ -22,13 +28,15 @@ dist/index.js    built by `npm run build`
 ```bash
 npm install
 npm run build           # dist/index.js
+npm run typecheck
+npm test                # builds first; needs node 22 and python3
 ../scripts/build-deck.sh  # the static engine, if you need a fresh one
 ```
 
 Then assemble what the store expects:
 
 ```bash
-./scripts/package.sh    # writes saveharbour-decky-v<version>.zip
+../scripts/package-plugin.sh  # writes saveharbour-decky-v<version>.zip
 ```
 
 ## Install by hand
@@ -49,3 +57,23 @@ sudo systemctl restart plugin_loader
   `snapshot_taken` and `error` into toasts and ignores the rest.
 - Decky may call backend methods on the class rather than an instance, so all
   state here is module level. Do not add `__init__` state.
+- Engine commands run one at a time, in a thread. They work while `watch` runs,
+  which only holds `watch.lock`.
+- The panel logs nothing. Messages are redacted in `main.py` and again in
+  `src/redact.ts`. Keep both lists the same.
+- S6: nothing here hooks into launching a game. A pending conflict is a dot on
+  the icon, a label on the game and one toast; the review opens only on request.
+
+## Sync
+
+The engine's sync (`SyncStatus`) has no CLI command yet, so `sync_status` answers
+`{"supported": false}` and the panel shows no sync section. To connect it:
+
+- `sync_status` returns `{"ok": true, "data": {"supported": true, "status": <SyncStatus>}}`.
+- `resolve_conflict(game, choice)` takes `local` or `remote`.
+- `SyncStatus` names the two snapshots of a conflict and nothing else. File count,
+  size and time come from `list` then. The time is the device's own and labelled
+  so, and no side is called newer. For full cards add to each conflict, all
+  optional: `"sides": {"local": S, "remote": S}` with `S` =
+  `{"device_name", "last_played", "files", "bytes", "changed_files"}`.
+  `last_played` is `created_at - skew_ms`; `changed_files` is relative to the base.
