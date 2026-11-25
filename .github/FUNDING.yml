@@ -1,0 +1,9 @@
+# Funding links shown on the GitHub repository.
+#
+# [TOM] Fill in the two placeholders (one line each), then delete this comment
+# block. Do not add a payment account that does not exist yet.
+github: [TRLtom]
+ko_fi: CHANGEME
+# The landing page's support anchor. Swap the host for the real one when
+# site/index.html is hosted; today the GitHub section is the honest target.
+custom: ["https://CHANGEME.example/saveharbour/#support"]

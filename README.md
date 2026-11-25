@@ -27,6 +27,21 @@ cargo test --all
 node --test desktop/test/*.mjs
 ```
 
+## Install a release
+
+Tagged releases carry prebuilt files: Linux x86-64 (static, so it runs on any
+SteamOS), Linux aarch64 (experimental — no device has run it), Windows x86-64,
+and the Decky plugin zip. The installers read the release's `SHA256SUMS` and
+check the download before installing it; nothing is piped into a shell.
+
+```sh
+bash scripts/install.sh            # Linux, engine to ~/.local/bin
+bash scripts/install.sh --decky    # Steam Deck, plugin to ~/homebrew/plugins
+```
+
+On Windows, `scripts/install.ps1` does the same for the command line. How a
+release is cut, and what it contains, is in [docs/releasing.md](docs/releasing.md).
+
 ## Use
 
 ```sh
@@ -91,3 +106,11 @@ process listing is tested with a real process on Windows only. Two S12 tests do 
 only when the suite runs as root.
 
 Judgement calls are in [DEVIATIONS.md](DEVIATIONS.md).
+
+## Support development
+
+The engine and the Decky plugin are free, MIT-licensed, and complete without
+anything else. Sponsorship pays for the time that keeps the free part working —
+testing on real Decks, and the small costs of keeping it downloadable. It does
+not unlock paid features: the paid version is a one-off purchase when it ships.
+See [docs/support.md](docs/support.md).
