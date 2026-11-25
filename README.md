@@ -69,7 +69,9 @@ Exit codes: 0 ok, 1 other, 2 usage/not found, 10 game running or unknown,
 | S11 retention floor | core `s11_gc_never_violates_the_floor` |
 | S12 ownership, no root | core `s12_*`; cli `s12_binary_refuses_root` |
 | S13 disk floor | core `s13_*` |
-| S6, S10, S14 | not in this milestone (launch wrapper, remotes, sync) |
+| S10 local first | core `sync.rs`: `offline_queues_and_catches_up`, `full_backend_still_downloads` |
+| S14 no silent overwrite | core `sync.rs`: `conflict_matrix`, `crash_anywhere_*`, `converges_and_loses_nothing` |
+| S6 | not in this milestone (launch wrapper) |
 
 Limits of these tests: crashes are simulated as process death (in-process, and a
 real `abort()` in the CLI tests), not power loss. Disk-full and permission errors
