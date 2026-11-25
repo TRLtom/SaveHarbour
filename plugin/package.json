@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "rollup -c",
-    "watch": "rollup -c -w"
+    "watch": "rollup -c -w",
+    "typecheck": "tsc --noEmit --skipLibCheck",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test test/*.test.mjs && python3 -B -W ignore::ResourceWarning -m unittest discover -s test"
   },
   "repository": {
     "type": "git",

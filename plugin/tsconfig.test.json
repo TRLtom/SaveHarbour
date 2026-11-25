@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "outDir": ".test-build", "rootDir": "src", "skipLibCheck": true, "lib": ["ES2020", "DOM"] },
+  "include": ["src/types.d.ts"],
+  "files": ["src/store.ts"]
+}
