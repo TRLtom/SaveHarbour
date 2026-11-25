@@ -14,6 +14,7 @@ const busy = new Set();
 function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) k in e ? (e[k] = v) : e.setAttribute(k, v);
+  if (tag === "button") e.dataset.key = props.name ?? "";
   e.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
   return e;
 }
@@ -88,10 +89,10 @@ function renderStatus() {
   out.push(el("h2", {}, "Sync"), el("p", {}, f.syncText(v)));
   const s = v.sync;
   if (s?.next_retry && s.backend === "waiting") out.push(el("p", { className: "dim" }, `Next attempt at ${new Date(s.next_retry).toLocaleTimeString()}.`));
-  if (s?.last_error) out.push(el("p", { className: "dim" }, `Last error: ${f.ERRORS[s.last_error] ?? s.last_error}`));
+  if (s?.last_error && !f.syncText(v).includes(f.ERRORS[s.last_error])) out.push(el("p", { className: "dim" }, `Last error: ${f.ERRORS[s.last_error] ?? s.last_error}`));
   const skew = f.skewText(s);
   if (skew) out.push(el("p", { className: "warn" }, skew));
-  const button = (key, text, op, done) => el("button", { disabled: busy.has(key) || !!v.fatal, onclick: () => run(key, op, done) }, text);
+  const button = (key, text, op, done) => el("button", { name: key, disabled: busy.has(key) || !!v.fatal, onclick: () => run(key, op, done) }, text);
   out.push(el("div", { className: "actions" },
     button("all", "Snapshot all games", () => invoke("snapshot_all"), f.snapshotAllText),
     v.configured && button("sync", "Sync now", () => invoke("sync_now")),
@@ -133,7 +134,7 @@ async function restore(g, snap) {
 function renderLibrary() {
   const v = view;
   const out = [el("div", { className: "actions" },
-    el("button", { disabled: busy.has("scan") || !!v.fatal, onclick: () => run("scan", () => invoke("discover")) }, busy.has("scan") ? "Looking…" : "Look for games"))];
+    el("button", { name: "scan", disabled: busy.has("scan") || !!v.fatal, onclick: () => run("scan", () => invoke("discover")) }, busy.has("scan") ? "Looking…" : "Look for games"))];
   for (const g of v.games) {
     const id = `${g.id}/${g.source}`;
     const key = `restore ${g.id}`;
@@ -142,15 +143,16 @@ function renderLibrary() {
       el("div", { className: "grow" }, el("div", {}, g.title), el("div", { className: "dim" }, flags.filter(Boolean).join(" · "))),
       el("span", {}, `Last snapshot ${f.ago(g.last_snapshot)}`),
       g.source && !g.excluded && el("button", {
+        name: `snap ${id}`,
         disabled: busy.has(`snap ${id}`),
-        onclick: () => run(`snap ${id}`, () => maybeRunning(`Back up ${g.title}?`, (idle) => invoke("snapshot", { game: g.id, source: g.source, idle })), (n) => `${g.title}: ${n} files backed up.`),
+        onclick: () => run(`snap ${id}`, () => maybeRunning(`Back up ${g.title}?`, (idle) => invoke("snapshot", { game: g.id, source: g.source, idle })), (n) => `${g.title}: ${f.n(n, "file")} backed up.`),
       }, "Back up"),
-      g.snapshots.length > 0 && el("button", { "aria-expanded": open.has(id), onclick: () => { open.has(id) ? open.delete(id) : open.add(id); render(); } }, `Backups (${g.snapshots.length})`)));
+      g.snapshots.length > 0 && el("button", { name: `open ${id}`, "aria-expanded": open.has(id), onclick: () => { open.has(id) ? open.delete(id) : open.add(id); render(); } }, `Backups (${g.snapshots.length})`)));
     if (!open.has(id)) continue;
     for (const s of g.snapshots) {
-      out.push(el("div", { className: "row dim" },
-        el("span", { className: "grow" }, `${new Date(s.created_at).toLocaleString()} · ${f.TRIGGER[s.trigger] ?? s.trigger} · ${s.files} files, ${f.size(s.bytes)}`),
-        g.source && !g.excluded && el("button", { disabled: busy.has(key), onclick: () => restore(g, s) }, "Restore…")));
+      out.push(el("div", { className: "row" },
+        el("span", { className: "grow dim" }, `${new Date(s.created_at).toLocaleString()} · ${f.TRIGGER[s.trigger] ?? s.trigger} · ${f.n(s.files, "file")}, ${f.size(s.bytes)}`),
+        g.source && !g.excluded && el("button", { name: `restore ${s.id}`, disabled: busy.has(key), onclick: () => restore(g, s) }, "Restore…")));
     }
   }
   if (!v.games.length) out.push(el("p", {}, v.looking ? "Looking for games…" : "No games with saves found."));
@@ -173,10 +175,10 @@ function renderConflicts() {
       return el("div", { className: "card" },
         el("p", {}, el("strong", {}, s?.device_name || name)),
         el("p", {}, s ? `Last played ${new Date(s.last_played).toLocaleString()}` : "Details are not available."),
-        s && el("p", {}, `${s.files} files, ${f.size(s.bytes)}`),
+        s && el("p", {}, `${f.n(s.files, "file")}, ${f.size(s.bytes)}`),
         s && s.changed_files !== null && el("p", { className: "dim" }, `${s.changed_files} changed since last sync`),
         choice === "remote" && el("p", { className: "dim" }, c.remote_device),
-        el("button", { disabled: busy.has(`resolve ${g.game}`), onclick: pick }, label));
+        el("button", { name: `${choice} ${g.game}`, disabled: busy.has(`resolve ${g.game}`), onclick: pick }, label));
     };
     out.push(el("h2", {}, g.title), el("div", { className: "cards" }, card("local", "this computer's"), card("remote", "the other device's")));
   }
@@ -241,8 +243,23 @@ desktop.addEventListener("submit", async (e) => {
 
 // ---- frame -----------------------------------------------------------------
 
+let drawn = "";
+
+/** Redraw only what differs, so that clicks and keyboard focus survive. */
 function render() {
   if (!view) return;
+  const state = JSON.stringify([view, page, [...open], [...busy], Math.floor(Date.now() / 60000)]);
+  if (state === drawn) return;
+  drawn = state;
+  const section = $(`#${page}`);
+  const buttons = () => [...section.querySelectorAll("button")];
+  const focused = buttons().find((b) => b === document.activeElement);
+  const at = focused && { label: focused.dataset.key, nth: buttons().filter((b) => b.dataset.key === focused.dataset.key).indexOf(focused) };
+  draw();
+  if (at && page !== "settings") buttons().filter((b) => b.dataset.key === at.label)[at.nth]?.focus();
+}
+
+function draw() {
   $("#summary").textContent = view.summary;
   $("#summary").className = view.light;
   for (const b of document.querySelectorAll("nav button")) {

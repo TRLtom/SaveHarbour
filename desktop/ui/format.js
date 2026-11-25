@@ -1,6 +1,6 @@
 // Texts and small decisions. No DOM, so that node can test it.
 
-const n = (count, what) => `${count} ${what}${count === 1 ? "" : "s"}`;
+export const n = (count, what) => `${count} ${what}${count === 1 ? "" : "s"}`;
 
 export const ERRORS = {
   game_running: "The game is running, or SaveHarbour cannot tell whether it is. Close it and try again.",
@@ -29,7 +29,7 @@ export const GAME_STATE = {
   unknown: "Not synced yet",
   "in-sync": "Synced",
   pending: "Waiting to upload",
-  running: "Running; synced after it closes",
+  running: "Running, or not known to be closed",
   "conflict-pending": "Choose a version",
   "no-saves": "Saves are not available",
   error: "Could not be synced",
@@ -61,7 +61,7 @@ export function syncText(v) {
   if (v.paused) return join("Sync is paused", count) + ".";
   if (v.sync_blocked) return join(failure(v.sync_blocked).detail || failure(v.sync_blocked).text, count);
   if (!v.sync) return v.syncing ? "Syncing…" : "Waiting for the first sync.";
-  if (v.sync.backend === "credentials-rejected") return join(count, ERRORS.credentials_rejected);
+  if (v.sync.backend === "credentials-rejected") return join(count, ERRORS[v.sync.last_error] ?? ERRORS.credentials_rejected);
   if (v.sync.backend === "quota-exceeded") return join(count, ERRORS.quota_exceeded);
   if (v.sync.backend === "waiting") return join(count, ERRORS[v.sync.last_error] ?? ERRORS.backend);
   if (v.syncing) return join("Syncing…", count);

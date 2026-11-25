@@ -240,6 +240,9 @@ impl State {
                 0 => {}
                 p => parts.push(format!("{p} pending")),
             }
+            if self.sync_light() == Light::Error {
+                parts.push("sync needs attention".into());
+            }
             if self.paused {
                 parts.push("sync paused".into());
             }

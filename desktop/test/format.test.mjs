@@ -13,6 +13,10 @@ test("the number waiting is always shown", () => {
   assert.match(f.syncText({ ...base, configured: false }), /not set up/);
 });
 
+test("missing credentials are not called refused", () => {
+  assert.match(f.syncText(sync({ backend: "credentials-rejected", last_error: "credentials_missing" })), /No credentials/);
+});
+
 test("failures fall back to the engine's words", () => {
   assert.match(f.failure({ kind: "new_kind", message: "boom" }).text, /boom/);
   assert.ok(f.failure(null).text);
