@@ -21,6 +21,33 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
 
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - name: WebKitGTK and indicator
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
+      - run: cargo clippy -p saveharbour-desktop --all-targets --locked -- -D warnings
+      - run: cargo build -p saveharbour-desktop --locked
+      - name: Tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo test -p saveharbour-desktop --locked
+          node --test desktop/test/format.test.mjs
+      # Without the app's manifest, test binaries that link the GUI do not start.
+      - name: Tests (build only)
+        if: runner.os == 'Windows'
+        run: cargo test -p saveharbour-desktop --locked --no-run
+
   # The Deck build is static, so it runs on SteamOS whatever glibc it ships.
   static:
     runs-on: ubuntu-latest
