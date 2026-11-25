@@ -1634,9 +1634,11 @@ name = "saveharbour-core"
 version = "0.1.0"
 dependencies = [
  "atomicwrites",
+ "base64",
  "blake3",
  "dirs",
  "fs4",
+ "getrandom 0.4.3",
  "glob",
  "keyring",
  "proptest",

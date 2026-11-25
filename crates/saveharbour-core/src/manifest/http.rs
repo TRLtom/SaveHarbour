@@ -1,4 +1,5 @@
-//! HTTPS transport. The only network code in the engine.
+//! HTTPS transport. The only code that reaches the
+//! internet itself; remote storage goes through rclone (`backend/rclone`).
 
 use super::{FetchOutcome, Fetcher};
 use crate::error::{Error, Result};

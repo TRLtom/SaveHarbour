@@ -3,6 +3,8 @@
 
 mod local;
 mod policy;
+#[cfg(feature = "remote")]
+pub mod rclone;
 mod upload;
 
 pub use local::LocalBackend;
@@ -38,6 +40,12 @@ impl Key {
     /// The key as text.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Folder, and name within it.
+    #[cfg(feature = "remote")]
+    pub(crate) fn split(&self) -> (&str, &str) {
+        self.0.rsplit_once('/').unwrap_or(("", &self.0))
     }
 }
 
