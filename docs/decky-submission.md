@@ -83,16 +83,17 @@ Open a PR against
 using the **Plugin addition** template. Add the plugin as a submodule:
 
 ```sh
-git submodule add https://github.com/TRLtom/SaveHarbour-Decky.git plugins/SaveHarbour
+git submodule add https://github.com/TRLtom/<plugin-repo>.git plugins/SaveHarbour
 git add .gitmodules plugins/SaveHarbour
 ```
 
 `[TOM]` **This needs a repository whose root is the plugin**, not this monorepo's
 `plugin/` folder: a submodule cannot point at a subdirectory. Two ways:
 
-1. **Recommended:** create `TRLtom/SaveHarbour-Decky`, copy the contents of
-   `plugin/` to its root, and let its own CI build the zip. Keep this monorepo as
-   the source and mirror on release.
+1. **Recommended:** create a plugin repository (e.g. `SaveHarbour-Decky` — a name
+   to choose, it does not exist yet), copy the contents of `plugin/` to its root,
+   and let its own CI build the zip. Keep this monorepo as the source and mirror
+   on release.
 2. Move the plugin to the root of this repository. That is a bigger change than
    this release chunk, and it would make the Rust workspace root ambiguous.
 
