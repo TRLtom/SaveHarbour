@@ -13,7 +13,7 @@ engine=target/x86_64-unknown-linux-musl/release/saveharbour
 
 stage=$(mktemp -d)
 mkdir -p "$stage/SaveHarbour/bin"
-cp plugin/plugin.json plugin/main.py plugin/package.json "$stage/SaveHarbour/"
+cp plugin/plugin.json plugin/main.py plugin/package.json plugin/README.md "$stage/SaveHarbour/"
 cp -r plugin/dist "$stage/SaveHarbour/"
 rm -f "$stage"/SaveHarbour/dist/*.map
 cp "$engine" "$stage/SaveHarbour/bin/saveharbour"
