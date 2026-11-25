@@ -1,4 +1,4 @@
-import { DialogButton, Focusable, PanelSection, PanelSectionRow, ButtonItem, staticClasses } from "@decky/ui";
+import { DialogButton, Focusable, Navigation, PanelSection, PanelSectionRow, ButtonItem, staticClasses } from "@decky/ui";
 import { callable, definePlugin, toaster } from "@decky/api";
 import { Component, useEffect, useReducer, type CSSProperties, type ReactNode } from "react";
 import { FaSave } from "react-icons/fa";
@@ -208,6 +208,21 @@ function Panel({ store }: { store: Store }) {
           <ButtonItem layout="below" disabled={!v.games.canRefresh} onClick={() => void store.refresh()}>
             {copy.refresh}
           </ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>
+      {/* One quiet link, last. It never blocks, delays or nags. */}
+      <PanelSection title={copy.support.title}>
+        <PanelSectionRow>
+          <a
+            href={copy.support.url}
+            style={{ ...small, color: COLOURS.info, textDecoration: "underline" }}
+            onClick={(e) => {
+              e.preventDefault();
+              Navigation?.NavigateToExternalWeb?.(copy.support.url);
+            }}
+          >
+            {copy.support.link}
+          </a>
         </PanelSectionRow>
       </PanelSection>
     </>

@@ -27,3 +27,7 @@ label.check { display: flex; gap: 8px; align-items: center; }
 dialog { max-width: 520px; }
 dialog ul { max-height: 200px; overflow: auto; padding-left: 18px; }
 menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; }
+
+/* About: one link, below the forms, never in the way. */
+.about { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 4px; }
+.about p { margin: 0; font-size: 13px; }

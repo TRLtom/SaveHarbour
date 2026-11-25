@@ -118,8 +118,8 @@ In the system keyring, or, if there is none, in a file that only your user can r
 Backups stay in your folder or storage. The free edition reads local ones.
 
 **Is the code open?**
-The engine and the Decky plugin are open source (MIT). `[TOM]` the repository must
-be public, and the plugin's package.json still says BSD-3-Clause.
+The engine and the Decky plugin are open source (MIT). `[TOM]` the repository
+must be public.
 
 ### System requirements
 

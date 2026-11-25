@@ -41,10 +41,21 @@ Then assemble what the store expects:
 
 ## Install by hand
 
+On a Deck, `~/homebrew/plugins` belongs to you, so no root is needed:
+
 ```bash
-sudo cp -r SaveHarbour /home/deck/homebrew/plugins/
+mkdir -p ~/homebrew/plugins
+unzip -q saveharbour-decky-v<version>.zip -d ~/homebrew/plugins
+```
+
+Then restart the loader from Decky's settings, or over SSH:
+
+```bash
 sudo systemctl restart plugin_loader
 ```
+
+The repository's `scripts/install.sh --decky` does the same thing and checks the
+release checksum first.
 
 ## Notes for the next person
 
@@ -61,6 +72,8 @@ sudo systemctl restart plugin_loader
   which only holds `watch.lock`.
 - The panel logs nothing. Messages are redacted in `main.py` and again in
   `src/redact.ts`. Keep both lists the same.
+- The panel has one "Support development" link, at the bottom under About. It
+  does not block, delay or nag anything, and it is not part of the install path.
 - S6: nothing here hooks into launching a game. A pending conflict is a dot on
   the icon, a label on the game and one toast; the review opens only on request.
 
