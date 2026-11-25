@@ -8,11 +8,14 @@ use saveharbour_core::discovery::{Candidate, Discovery, discover};
 use saveharbour_core::engine::{Engine, Options};
 use saveharbour_core::fsx::Fsx;
 use saveharbour_core::manifest::{DEFAULT_REV, HttpFetcher, Manifest, ManifestCache};
+use saveharbour_core::model::ProcessHints;
 use saveharbour_core::platform::{
-    FakeDetector, Host, RealSystem, RunState, RunningDetector, System,
+    Host, ProcessDetector, RealSystem, RunState, RunningDetector, System,
 };
 use saveharbour_core::seam::{Clock, SystemClock};
-use std::path::PathBuf;
+use saveharbour_core::watch::Timing;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Resolved environment of one invocation.
@@ -138,28 +141,99 @@ impl App {
         Ok(hit)
     }
 
+    /// Lock that only one `watch` may hold, for its whole life.
+    pub fn instance_lock(&self) -> saveharbour_core::Result<std::fs::File> {
+        saveharbour_core::engine::instance_lock(&self.state_dir)
+    }
+
     /// Open the engine.
-    pub fn engine(&self, assume_idle: bool) -> Result<Engine> {
+    pub fn engine(&self, assume_idle: bool) -> saveharbour_core::Result<Engine> {
         let mut o = Options::new(&self.state_dir, &self.store_dir);
         o.device_name = self.config.device.name.clone().unwrap_or_else(|| "unnamed".into());
         o.manifest_rev = self.manifest_rev.clone();
         o.detector = self.detector(assume_idle);
         #[cfg(debug_assertions)]
         if let Some(f) = &self.debug.fault {
-            o.hook = Arc::new(crate::debug::AbortAt::parse(f)?);
+            o.hook = Arc::new(
+                crate::debug::AbortAt::parse(f).map_err(|e| Error::Invalid(e.to_string()))?,
+            );
         }
-        Ok(Engine::open(o)?)
+        Engine::open(o)
     }
 
-    /// Until a process watcher exists (D9) the state is unknown, which counts as
-    /// running, unless the user says otherwise.
-    fn detector(&self, assume_idle: bool) -> Arc<dyn RunningDetector> {
-        let default = if assume_idle { RunState::Idle } else { RunState::Unknown };
-        let detector = FakeDetector::new(default);
+    /// Global arguments that make another process of this program see the same.
+    pub fn forwarded_args(&self) -> Vec<OsString> {
+        let mut args: Vec<OsString> = Vec::new();
+        let mut add = |k: &str, v: &Path| args.extend([k.into(), v.as_os_str().to_owned()]);
+        add("--config", &self.config_path);
+        add("--state-dir", &self.state_dir);
+        add("--store", &self.store_dir);
         #[cfg(debug_assertions)]
-        if let Some(g) = &self.debug.fake_running {
-            detector.set(g, RunState::Running);
+        if let Some(p) = &self.debug.manifest_file {
+            add("--manifest-file", p);
         }
-        Arc::new(detector)
+        args
+    }
+
+    /// The manifest used by the last discovery.
+    pub fn manifest_rev(&self) -> Option<String> {
+        self.manifest_rev.clone()
+    }
+
+    /// Delays of `watch`.
+    pub fn timing(&self) -> Timing {
+        #[cfg(debug_assertions)]
+        if let Some(ms) = self.debug.watch_ms {
+            let d = std::time::Duration::from_millis(ms);
+            return Timing {
+                active_poll: d,
+                idle_poll: d,
+                settle: d,
+                rediscover: d,
+                rediscover_empty: d,
+                heartbeat: d,
+                ..Timing::default()
+            };
+        }
+        Timing::default()
+    }
+
+    /// The real process watcher, plus what the user or a test asserts.
+    pub fn detector(&self, assume_idle: bool) -> Arc<dyn RunningDetector> {
+        Arc::new(Detector {
+            inner: ProcessDetector::system(&self.host.home),
+            assume_idle,
+            #[cfg(debug_assertions)]
+            fake_running: self.debug.fake_running.clone(),
+        })
+    }
+}
+
+struct Detector {
+    inner: ProcessDetector,
+    assume_idle: bool,
+    #[cfg(debug_assertions)]
+    fake_running: Option<String>,
+}
+
+impl RunningDetector for Detector {
+    fn state(&self, game_id: &str, hints: &ProcessHints) -> RunState {
+        #[cfg(debug_assertions)]
+        if self.fake_running.as_deref() == Some(game_id) {
+            return RunState::Running;
+        }
+        match self.inner.state(game_id, hints) {
+            // Only "cannot tell" can be overruled, never "running".
+            RunState::Unknown if self.assume_idle => RunState::Idle,
+            s => s,
+        }
+    }
+
+    fn states(&self, games: &[&ProcessHints]) -> Vec<RunState> {
+        self.inner.states(games)
+    }
+
+    fn can_watch(&self, hints: &ProcessHints) -> bool {
+        self.inner.can_watch(hints)
     }
 }

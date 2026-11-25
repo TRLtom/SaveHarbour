@@ -15,6 +15,9 @@ pub struct DebugArgs {
     /// Pretend a game is running.
     #[arg(long, global = true, hide = true)]
     pub fake_running: Option<String>,
+    /// Let `watch` poll, settle, look for games and send heartbeats this often.
+    #[arg(long, global = true, hide = true, value_name = "MS")]
+    pub watch_ms: Option<u64>,
     /// Use this manifest instead of the cache.
     #[arg(long, global = true, hide = true)]
     pub manifest_file: Option<PathBuf>,

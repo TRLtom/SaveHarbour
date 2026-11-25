@@ -9,13 +9,13 @@ differ. Each line: the call, then why.
 - **Manifest pinned to a commit, refreshed at most weekly.** The brief says pin, §8 says latest. `DEFAULT_REV` is a commit, `[manifest] rev` changes it, the ETag / ≥95% / full-parse rules of §8 apply. Consequence: new games need a new pin.
 - **Only `scan` uses the network** (`--offline` disables it). Every other command uses the cache.
 - **CLI names follow the brief** (`snapshot`, `list`, `override`), not §13 (`backup`, `history`, `games`).
-- **"S6 never touch a running game" in the brief is S2 in §11.** Implemented and tested as S2. S6 (launch wrapper) is D9.
+- **"S6 never touch a running game" in the brief is S2 in §11.** Implemented and tested as S2. S6 (the `run` launch wrapper) is D9 in §16, but the D9 brief does not ask for it: still not built.
 - **"Refcounted blobs" are counted from the snapshot files on every GC run**, never stored. Stored counters can drift; §7 asks for mark-and-sweep.
 - **No `cargo-deny`.** §16 lists it under D1, the brief's D1 list does not. Not set up.
 
 ## Safety
 
-- **Unknown process state refuses snapshots as well as restores.** S2 only covers writes, but a snapshot of a half-written save is a bad backup. Until D9, the user must pass `--assume-not-running`; a known running game beats the flag.
+- **Unknown process state refuses snapshots as well as restores.** S2 only covers writes, but a snapshot of a half-written save is a bad backup. A game whose hints cannot prove anything (custom games) still needs `--assume-not-running`; a known running game beats the flag.
 - **Interrupted restores are rolled back, not forward**, until the `committed` journal phase. One direction is easier to audit, and the old state is proven to be in the store. From `committed` on they are completed.
 - **If the game starts in the middle of the rename loop, we stop and leave the journal.** Rolling back would write under a running game (S2). Until recovery, that game's saves can be a mix of old and new files (each file intact) and snapshot/restore of it are refused.
 - **Content the game wrote onto such a mix is snapshotted before rollback**, reported, and restorable. Files the restore had not reached are left as the game wrote them.
@@ -37,6 +37,33 @@ differ. Each line: the call, then why.
 - **A damaged `device.json` is an error**, not a new identity.
 - **S13 for restore:** 2× the snapshot size is required on every save root's disk, and 500 MB in the store for the safety snapshot.
 - **Elevated Windows processes are allowed**; S12 speaks of root, and ACLs are unaffected.
+
+## Process watching and `watch` (D9)
+
+- **Automatic snapshot on exit is free** (product decision 2026-11-23; §3 is updated, FR-6 and §13 still say paid).
+- **An automatic snapshot replaces only this device's previous automatic one.** Manual snapshots are never removed by the daemon, so a game can have one of each. Strictly "one per game" would mean silently deleting a backup the user made on purpose.
+- **S11 wins here too:** an automatic snapshot that was restored (the head's base), or is pinned, is kept until it is superseded as base.
+- **Nothing is replaced when saves are unchanged (FR-6) or missing.** With one snapshot, replacing it for nothing only adds risk.
+- **The new snapshot's blobs are read back before it is committed** and the old one is removed, under the GC lease. Blobs are swept at most daily by the daemon (KeepAll policy).
+- **Unknown never makes a snapshot due and never begins a session.** Otherwise one failed process listing would replace every game's only snapshot.
+- **The game is checked again after reading, before committing.** A game that starts during a snapshot aborts it.
+- **`watch` holds `store.lock` for its lifetime**, as the brief says. So manual `snapshot`/`restore`/`list` need the daemon to be stopped (docs/events.md).
+- **SIGTERM cuts the settle delay short**: a game that has exited is snapshotted at once, since the device is probably being switched off.
+- **`watch` uses no network** ("only `scan` uses the network" stands). Without a cached manifest it finds nothing and says so.
+- **A failed snapshot is retried on the game's next exit**, not sooner (brief).
+- **Several installs of one game with saves** are refused: they would replace each other's only snapshot.
+- **Discovery runs in a child process** (hidden `discover` command): parsing the manifest needs some 400 MB for a second; FR-20 allows the daemon 60 MB. It runs at start, at exits, and every 10 minutes while nothing is running.
+- **A missing store (unmounted disk) is an error, never recreated** by the daemon.
+- **Polling is 5 s idle, 2 s active on both systems** (§12 says 3 s on Linux). Sessions shorter than 5 s can be missed.
+- **Linux: processes that cannot be inspected** (non-dumpable, e.g. gamescope) count as unknown only if their command line is empty or a relative path; otherwise every game on a Deck would be unknown forever. Other users' processes are judged by command line only.
+- **Linux: a process listing inside a Flatpak sandbox is refused**, because the host's games are invisible there.
+- **Anything left behind with the game's app id or Wine prefix** (crash handlers, `wineserver`) counts as the game still running. Games that share one prefix are seen as running together.
+- **Windows: no command lines or environments** are read; games need a known install directory. Processes that cannot be opened count as unknown if their name is that of an `.exe` in the install directory (listing cached for an hour).
+- **`RunningAppID` only adds "running"**, and only while Steam itself runs: the value survives a crash.
+- **The store lock is held per operation, not for the daemon's life.** A separate `watch.lock` makes the daemon a single instance, and the engine is reopened for each snapshot, so `snapshot`, `restore`, `list` and `verify` work while `watch` is running — which is what the Decky plugin needs. Cost: reopening re-runs journal recovery per exit (a directory scan), and a second CLI command that lands inside the same few milliseconds gets `locked` instead of waiting.
+- **A store that has gone away is detected by its `STORE.json`, not by being absent.** Because the engine is reopened per operation, an unmounted card would otherwise be initialised afresh at the same path; the taker remembers the root it first opened and reports `offline` instead.
+- **Steam Cloud games are included by default** (they used to be excluded). A save the user expects to be backed up matters more than a duplicate, and excluding them made the free tier a no-op on a library where most games sync to the cloud. `steam-cloud` is still flagged in `scan`, and `override exclude` opts a game out.
+- **The Deck build is static (`x86_64-unknown-linux-musl`).** The glibc build needed 2.39, which is newer than some SteamOS releases; a static-pie binary has no floor at all. CI builds and checks it (`scripts/build-deck.sh`). Cost: the binary is ~10 MB and cannot use the system's nss/dlopen-based lookups, which nothing here needs.
 
 ## Data and discovery
 

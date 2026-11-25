@@ -1,0 +1,10 @@
+{
+  "name": "SaveHarbour",
+  "author": "Tom Lapham",
+  "flags": [],
+  "publish": {
+    "tags": ["utility"],
+    "description": "Backs up your game saves automatically when a game exits, with one-click restore. No account, no cloud, no terminal.",
+    "image": ""
+  }
+}

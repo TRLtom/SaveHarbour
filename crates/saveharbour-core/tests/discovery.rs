@@ -133,10 +133,10 @@ fn steam_native_flags_cloud_and_drops_broad_patterns() {
     let c = one(&d);
     assert_eq!(c.set.launcher, Launcher::Steam);
     assert_eq!(c.set.patterns, ["<xdgData>/nn/*.dat"]);
-    assert!(c.steam_cloud && c.excluded);
-    let include = GameOverride { exclude: Some(false), ..Default::default() };
-    fx.config.games.insert("native-nights".into(), include);
-    assert!(!one(&fx.run(&fx.linux())).excluded);
+    assert!(c.steam_cloud && !c.excluded);
+    let exclude = GameOverride { exclude: Some(true), ..Default::default() };
+    fx.config.games.insert("native-nights".into(), exclude);
+    assert!(one(&fx.run(&fx.linux())).excluded);
 }
 
 #[test]

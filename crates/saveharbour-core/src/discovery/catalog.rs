@@ -112,7 +112,10 @@ impl Discovery {
             set,
             steam_cloud,
             has_registry,
-            excluded: over.exclude.unwrap_or(steam_cloud),
+            // Steam Cloud syncing is a warning, not a reason to skip: a save the
+            // user expects to be backed up is worse than a duplicate. Opt out
+            // with `override exclude`.
+            excluded: over.exclude.unwrap_or(false),
         });
     }
 }

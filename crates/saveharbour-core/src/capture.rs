@@ -26,7 +26,19 @@ pub fn capture(
     trigger: Trigger,
     manifest_rev: Option<String>,
 ) -> Result<Captured> {
-    let (scan, files) = stable_capture(store, set)?;
+    let (scan, files) = read_stable(store, set)?;
+    let snapshot = commit(store, set, trigger, manifest_rev, files)?;
+    Ok(Captured { snapshot, scan })
+}
+
+/// Commit what [`read_stable`] read.
+pub(crate) fn commit(
+    store: &Store,
+    set: &SaveSet,
+    trigger: Trigger,
+    manifest_rev: Option<String>,
+    files: Vec<FileEntry>,
+) -> Result<Snapshot> {
     let snapshot = Snapshot {
         schema: Snapshot::SCHEMA,
         id: new_ulid(),
@@ -43,12 +55,12 @@ pub fn capture(
         patterns: set.patterns.clone(),
     };
     store.commit(&snapshot)?;
-    Ok(Captured { snapshot, scan })
+    Ok(snapshot)
 }
 
 /// Read everything, then scan again: the set must not have changed meanwhile,
 /// otherwise files from two different game states would be mixed.
-fn stable_capture(store: &Store, set: &SaveSet) -> Result<(Scan, Vec<FileEntry>)> {
+pub(crate) fn read_stable(store: &Store, set: &SaveSet) -> Result<(Scan, Vec<FileEntry>)> {
     let mut changed = None;
     for attempt in 0..ATTEMPTS {
         if attempt > 0 {

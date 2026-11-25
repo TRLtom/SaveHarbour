@@ -38,6 +38,7 @@ rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
 atomicwrites = "0.4" # MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH) without unsafe here
+winsafe = { version = "0.0.29", features = ["advapi", "kernel"] } # Toolhelp32 and registry without unsafe here
 
 [dev-dependencies]
 proptest = "1.12.0"

@@ -77,6 +77,26 @@ pub enum Error {
 }
 
 impl Error {
+    /// Stable machine-readable name.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Io { source, .. } if source.kind() == io::ErrorKind::StorageFull => "disk_space",
+            Self::Io { .. } => "io",
+            Self::GameRunning { .. } => "game_running",
+            Self::RunningAsRoot => "root",
+            Self::Ownership(_) => "ownership",
+            Self::Integrity(_) => "integrity",
+            Self::DiskSpace { .. } => "disk_space",
+            Self::NotFound(_) => "not_found",
+            Self::Invalid(_) => "invalid",
+            Self::Parse { .. } => "parse",
+            Self::Locked(_) => "locked",
+            Self::Offline(_) => "offline",
+            Self::Changed(_) => "changed",
+            Self::RecoveryPending { .. } => "recovery_pending",
+        }
+    }
+
     /// Parse error helper.
     pub fn parse(what: impl Into<String>, err: impl std::fmt::Display) -> Self {
         Self::Parse { what: what.into(), msg: err.to_string() }

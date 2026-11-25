@@ -5,6 +5,7 @@ mod args;
 mod commands;
 #[cfg(debug_assertions)]
 mod debug;
+mod watch;
 
 use clap::Parser;
 use saveharbour_core::Error;
@@ -14,9 +15,12 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let args = args::Cli::parse();
     let json = args.json;
+    let watching = matches!(args.command, args::Command::Watch { .. });
     match commands::run(args) {
         Ok(out) => {
-            if json {
+            if out.json.is_null() {
+                // `watch` has already printed everything.
+            } else if json {
                 println!("{}", out.json);
             } else if !out.text.is_empty() {
                 println!("{}", out.text);
@@ -25,7 +29,9 @@ fn main() -> ExitCode {
         }
         Err(e) => {
             let code = exit_code(&e);
-            if json {
+            if json && watching {
+                println!("{}", watch::fatal(&e, code));
+            } else if json {
                 println!("{}", json!({ "error": { "code": code, "message": format!("{e:#}") } }));
             }
             eprintln!("error: {e:#}");

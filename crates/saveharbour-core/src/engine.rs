@@ -1,10 +1,10 @@
 //! Engine façade: owns the lock, the device identity and the store, and makes
 //! sure interrupted restores are recovered before anything else happens.
 
-use crate::capture::{Captured, capture};
+use crate::capture::{Captured, capture, commit, read_stable};
 use crate::error::{Error, IoExt, Result};
 use crate::fsx::Fsx;
-use crate::model::{SaveSet, Snapshot, Trigger};
+use crate::model::{FileEntry, SaveSet, Snapshot, Trigger};
 use crate::platform::{RealSystem, RunningDetector, System, UnknownDetector};
 use crate::resolve::scan;
 use crate::restore::{self, Change, Context, Recovery, RestoreReport};
@@ -52,6 +52,26 @@ impl Options {
             hook: Arc::new(NoFaults),
         }
     }
+}
+
+/// Outcome of [`Engine::snapshot_on_exit`].
+#[derive(Debug)]
+pub enum ExitSnapshot {
+    /// Verified and committed.
+    Taken {
+        /// The new snapshot.
+        captured: Box<Captured>,
+        /// Automatic snapshots it replaced. If they could not be removed they
+        /// are removed after the next one.
+        replaced: Result<Vec<String>>,
+    },
+    /// The saves are identical to the current snapshot.
+    Unchanged {
+        /// That snapshot.
+        snapshot: String,
+    },
+    /// There are no save files.
+    NoSaves,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -111,6 +131,57 @@ impl Engine {
         Ok(done)
     }
 
+    /// Automatic snapshot after a game has exited. Replaces the previous
+    /// automatic one, but only once the new one is committed and its content has
+    /// been read back. A game that starts meanwhile aborts it.
+    pub fn snapshot_on_exit(&self, set: &SaveSet) -> Result<ExitSnapshot> {
+        self.store.check_present()?;
+        let ctx = self.ready(&set.game_id)?;
+        ctx.check_idle(set)?;
+        ctx.check_space(self.store.root(), SNAPSHOT_FLOOR)?;
+        if scan(set)?.files.is_empty() {
+            return Ok(ExitSnapshot::NoSaves);
+        }
+        let (scan, files) = read_stable(&self.store, set)?;
+        if files.is_empty() {
+            return Ok(ExitSnapshot::NoSaves);
+        }
+        ctx.check_idle(set)?;
+        let game = &set.game_id;
+        let head = self.store.head(game)?;
+        // An unreadable current snapshot is no reason to skip a good one.
+        if let Some(h) = &head
+            && let Ok(cur) = self.store.snapshot(game, &h.snapshot_id)
+            && same_content(&cur.files, &files)
+        {
+            return Ok(ExitSnapshot::Unchanged { snapshot: cur.id });
+        }
+        // Read back first: the previous snapshot is about to be given up for this.
+        for f in &files {
+            self.store.check_blob(&f.hash, Some(f.size))?;
+        }
+        let rev = self.opts.manifest_rev.clone();
+        let snapshot = commit(&self.store, set, Trigger::Exit, rev, files)?;
+        self.store.set_head(game, &snapshot.id, head.and_then(|h| h.base_id))?;
+        let replaced = restore::referenced_snapshots(&self.journal_dir())
+            .and_then(|in_use| self.store.replace_automatic(game, &snapshot.id, &in_use))
+            .and_then(|old| {
+                self.store.write_device(&self.opts.device_name, std::env::consts::OS)?;
+                Ok(old)
+            });
+        Ok(ExitSnapshot::Taken { captured: Box::new(Captured { snapshot, scan }), replaced })
+    }
+
+    /// Recover an interrupted restore of one game now, to learn what was done.
+    pub fn recover(&self, game: &str) -> Result<Option<Recovery>> {
+        restore::recover_game(&self.ctx(), game)
+    }
+
+    /// The manifest later snapshots were discovered with.
+    pub fn set_manifest_rev(&mut self, rev: Option<String>) {
+        self.opts.manifest_rev = rev;
+    }
+
     /// Restore a snapshot.
     pub fn restore(&self, set: &SaveSet, snapshot_id: &str) -> Result<RestoreReport> {
         restore::restore(&self.ready(&set.game_id)?, set, snapshot_id)
@@ -160,8 +231,29 @@ impl Engine {
     }
 }
 
+fn same_content(a: &[FileEntry], b: &[FileEntry]) -> bool {
+    let key = |f: &FileEntry| (f.path.clone(), f.hash);
+    let (mut a, mut b): (Vec<_>, Vec<_>) =
+        (a.iter().map(key).collect(), b.iter().map(key).collect());
+    a.sort();
+    b.sort();
+    a == b
+}
+
 fn take_lock(state: &Path) -> Result<File> {
-    let path = state.join("store.lock");
+    take_named_lock(state, "store.lock", "another SaveHarbour process is running")
+}
+
+/// Lock held by a running `watch` for its whole life, so only one daemon
+/// exists. The store lock is taken per operation instead, which lets the
+/// plugin snapshot and restore while the daemon is idle.
+pub fn instance_lock(state: &Path) -> Result<File> {
+    fs::create_dir_all(state).at(state)?;
+    take_named_lock(state, "watch.lock", "another SaveHarbour watch is running")
+}
+
+fn take_named_lock(state: &Path, name: &str, busy: &str) -> Result<File> {
+    let path = state.join(name);
     let f = File::options()
         .read(true)
         .write(true)
@@ -171,9 +263,7 @@ fn take_lock(state: &Path) -> Result<File> {
         .at(&path)?;
     match f.try_lock() {
         Ok(()) => Ok(f),
-        Err(TryLockError::WouldBlock) => {
-            Err(Error::Locked("another SaveHarbour process is running".into()))
-        }
+        Err(TryLockError::WouldBlock) => Err(Error::Locked(busy.into())),
         Err(TryLockError::Error(e)) => Err(e).at(&path),
     }
 }

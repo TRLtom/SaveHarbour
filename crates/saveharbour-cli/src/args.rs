@@ -49,6 +49,17 @@ pub enum Command {
         #[command(flatten)]
         idle: IdleArgs,
     },
+    /// Back up games automatically when they exit. Runs until it is stopped.
+    ///
+    /// Keeps one automatic snapshot per game. With --json, prints one event per
+    /// line (docs/events.md).
+    Watch {
+        /// Only these games (ids or titles) instead of all.
+        games: Vec<String>,
+    },
+    /// Part of `watch`.
+    #[command(hide = true)]
+    Discover,
     /// List snapshots, oldest first.
     List {
         /// Game id.
@@ -97,7 +108,8 @@ pub struct GameArgs {
 /// Running-game assertion.
 #[derive(Args)]
 pub struct IdleArgs {
-    /// Confirm that the game is closed. Required until process detection exists.
+    /// Confirm that the game is closed, for games whose processes cannot be
+    /// recognised. Has no effect on a game that is seen running.
     #[arg(long)]
     pub assume_not_running: bool,
 }
