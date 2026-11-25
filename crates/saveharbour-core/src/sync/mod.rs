@@ -35,6 +35,12 @@ use time::format_description::well_known::Rfc3339;
 /// Tag of archived losers.
 pub const CONFLICT_LOSER: &str = "conflict-loser";
 
+/// Conflicts waiting for the user, by game id. Needs no backend.
+pub fn conflicts(engine: &Engine) -> Result<BTreeMap<String, Conflict>> {
+    let games = engine.sync_state()?.games.into_iter();
+    Ok(games.filter_map(|(id, g)| Some((id, g.conflict?))).collect())
+}
+
 /// The user's choice in a conflict.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {

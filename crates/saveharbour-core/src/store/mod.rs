@@ -272,6 +272,20 @@ impl Store {
         self.write_json(Site::State, &path, &file)
     }
 
+    /// Devices recorded in the store, by id. Unreadable ones are left out.
+    pub fn devices(&self) -> Result<Vec<(String, DeviceFile)>> {
+        let mut out = Vec::new();
+        for f in list(&self.root.join("devices"))? {
+            let name = file_name(&f);
+            if let Some(id) = name.strip_suffix(".json").filter(|id| valid_id(id))
+                && let Ok(Some(file)) = read_json(&f)
+            {
+                out.push((id.to_owned(), file));
+            }
+        }
+        Ok(out)
+    }
+
     /// What this device says about itself.
     pub fn device_file(&self, name: &str, platform: &str) -> DeviceFile {
         let skew = self.skew();

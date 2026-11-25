@@ -4,6 +4,7 @@
 
 use super::{Listed, Listing};
 use crate::error::{Error, Result};
+use crate::model::SaveSet;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::process::{Command, Stdio};
@@ -78,5 +79,13 @@ impl Listing {
             )));
         }
         Ok(hit)
+    }
+
+    /// Games to sync. Of several installs those with saves; if that leaves more
+    /// than one, sync refuses to guess.
+    pub fn to_sync(&self) -> Vec<SaveSet> {
+        let games = || self.installs.iter().filter(|o| !o.excluded);
+        let present = |id: &str| games().any(|o| o.set.game_id == id && o.present);
+        games().filter(|o| o.present || !present(&o.set.game_id)).map(|o| o.set.clone()).collect()
     }
 }

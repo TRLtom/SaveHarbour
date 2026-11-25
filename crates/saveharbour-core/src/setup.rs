@@ -2,16 +2,21 @@
 //! engine options.
 
 use crate::config::Config;
+use crate::credentials::{CredentialStore, Keyring};
 use crate::discovery::{Discovery, discover};
 use crate::engine::{Options, instance_lock};
-use crate::error::{Error, Result};
+use crate::error::{Error, IoExt, Result};
 use crate::fsx::Fsx;
 use crate::manifest::{Manifest, ManifestCache};
 use crate::model::ProcessHints;
 use crate::platform::{Host, ProcessDetector, RealSystem, RunState, RunningDetector, System as _};
+use crate::seam::Site;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use time::OffsetDateTime;
 
 /// Directories given by the user instead of the defaults.
 #[derive(Debug, Clone, Default)]
@@ -22,6 +27,19 @@ pub struct Dirs {
     pub state: Option<PathBuf>,
     /// Snapshot store.
     pub store: Option<PathBuf>,
+}
+
+/// How the last sync of a front end that does not stay around went. Error kinds
+/// only, never messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastSync {
+    /// When it ended.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// [`Error::kind`] of the failure that concerned all games.
+    pub error: Option<String>,
+    /// The same per failed game.
+    pub games: BTreeMap<String, String>,
 }
 
 /// Resolved environment of a front end.
@@ -45,6 +63,15 @@ impl Setup {
     /// Resolve directories and load the configuration. Refuses root before
     /// touching anything (S12).
     pub fn new(dirs: Dirs) -> Result<Self> {
+        match Self::lenient(dirs)? {
+            (setup, None) => Ok(setup),
+            (_, Some(e)) => Err(e),
+        }
+    }
+
+    /// Like [`Self::new`], but with an empty configuration if the real one cannot
+    /// be read. For diagnosis only: the store may not be the configured one.
+    pub fn lenient(dirs: Dirs) -> Result<(Self, Option<Error>)> {
         if RealSystem.is_root() {
             return Err(Error::RunningAsRoot);
         }
@@ -61,10 +88,13 @@ impl Setup {
             Some(p) => p,
             None => dir(dirs::data_local_dir())?,
         };
-        let config = Config::load(&config_path)?;
+        let (config, broken) = match Config::load(&config_path) {
+            Ok(c) => (c, None),
+            Err(e) => (Config::default(), Some(e)),
+        };
         let store = dirs.store.or_else(|| config.store.path.clone());
         let cache = dir(dirs::cache_dir())?.join("manifest");
-        Ok(Self {
+        let setup = Self {
             store_dir: store.unwrap_or_else(|| state_dir.join("store")),
             cache: ManifestCache::new(cache, Fsx::default()),
             manifest_rev: None,
@@ -72,7 +102,36 @@ impl Setup {
             config,
             config_path,
             state_dir,
-        })
+        };
+        Ok((setup, broken))
+    }
+
+    /// Credentials: the keyring, else the file next to `config.toml`.
+    pub fn credentials(&self, keyring: Box<dyn Keyring>) -> CredentialStore {
+        let file = self.config_path.with_file_name("credentials.toml");
+        CredentialStore::new(keyring, file, Fsx::default())
+    }
+
+    fn last_sync_path(&self) -> PathBuf {
+        self.state_dir.join("last-sync.json")
+    }
+
+    /// Remember how a sync went, for [`Self::last_sync`].
+    pub fn record_sync(&self, last: &LastSync) -> Result<()> {
+        let bytes = serde_json::to_vec_pretty(last).map_err(|e| Error::parse("last sync", e))?;
+        Fsx::default().write_bytes(Site::State, &self.last_sync_path(), &bytes)
+    }
+
+    /// What was last recorded.
+    pub fn last_sync(&self) -> Result<Option<LastSync>> {
+        let path = self.last_sync_path();
+        match std::fs::read(&path) {
+            Ok(b) => serde_json::from_slice(&b)
+                .map(Some)
+                .map_err(|e| Error::Integrity(format!("{}: {e}", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).at(&path),
+        }
     }
 
     /// Update the cached manifest. Failure is a warning: the cache still works.

@@ -25,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sidecar::{Attached, Process, Supervisor};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use time::OffsetDateTime;
 
@@ -72,6 +72,11 @@ impl RcloneBackend {
         endpoint: Endpoint,
     ) -> Result<Self> {
         Self::build(config, credentials, |_, _| Supervisor::new(Box::new(Attached::new(endpoint))))
+    }
+
+    /// Stop rclone for good. Operations in progress fail, and so do later ones.
+    pub fn stop(&self) {
+        self.supervisor.stop();
     }
 
     fn build(
@@ -289,4 +294,9 @@ impl Item {
 /// `RCLONE_BIN`, else the first `rclone` on `PATH`.
 pub fn find() -> Result<PathBuf> {
     env::find(|name| std::env::var_os(name))
+}
+
+/// Version of this rclone, as it says itself, e.g. `v1.68.2`.
+pub fn version(bin: &Path) -> Result<String> {
+    sidecar::version(bin)
 }

@@ -413,6 +413,71 @@ pub fn instance_lock(state: &Path) -> Result<File> {
     take_named_lock(state, "watch.lock", "another SaveHarbour watch is running")
 }
 
+/// State of a lock file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", tag = "state")]
+pub enum LockState {
+    /// Nobody has it.
+    Free,
+    /// Somebody has it.
+    Held {
+        /// Who, as far as this system says.
+        pid: Option<u32>,
+        /// Name of that process.
+        program: Option<String>,
+    },
+}
+
+/// Who holds the engine's lock, and who that of `watch`. Creates nothing. Taken
+/// for an instant if it is free.
+pub fn lock_states(state: &Path) -> Result<(LockState, LockState)> {
+    Ok((lock_state(&state.join("store.lock"))?, lock_state(&state.join("watch.lock"))?))
+}
+
+fn lock_state(path: &Path) -> Result<LockState> {
+    if let Some(pid) = lock_owner(path) {
+        let program = fs::read_to_string(format!("/proc/{pid}/comm")).ok();
+        let program = program.map(|p| p.trim().to_owned());
+        return Ok(LockState::Held { pid: Some(pid), program });
+    }
+    let f = match File::options().read(true).write(true).open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(LockState::Free),
+        r => r.at(path)?,
+    };
+    match f.try_lock() {
+        Ok(()) => Ok(LockState::Free),
+        Err(TryLockError::WouldBlock) => Ok(LockState::Held { pid: None, program: None }),
+        Err(TryLockError::Error(e)) => Err(e).at(path),
+    }
+}
+
+/// From `/proc/locks`: `1: FLOCK  ADVISORY  WRITE 4242 08:01:131 0 EOF`. The
+/// device is in hexadecimal.
+#[cfg(target_os = "linux")]
+fn lock_owner(path: &Path) -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(path).ok()?;
+    let text = fs::read_to_string("/proc/locks").ok()?;
+    let (major, minor) = (rustix::fs::major(m.dev()), rustix::fs::minor(m.dev()));
+    owner_in(&text, &format!("{major:02x}:{minor:02x}:{}", m.ino()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn lock_owner(_: &Path) -> Option<u32> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn owner_in(locks: &str, file: &str) -> Option<u32> {
+    locks.lines().find_map(|l| {
+        let mut words = l.split_whitespace().skip(1);
+        // Waiting for it is shown as `1: -> FLOCK …`.
+        (words.next()? == "FLOCK").then_some(())?;
+        let pid = words.nth(2)?.parse().ok().filter(|p| *p != 0)?;
+        (words.next()? == file).then_some(pid)
+    })
+}
+
 fn take_named_lock(state: &Path, name: &str, busy: &str) -> Result<File> {
     let path = state.join(name);
     let f = File::options()
@@ -452,4 +517,34 @@ fn write_device_json(state: &Path, fsx: &Fsx, id: &DeviceIdentity) -> Result<()>
     }
     let bytes = serde_json::to_vec_pretty(id).map_err(|e| Error::parse("device", e))?;
     fsx.write_bytes(Site::State, &state.join("device.json"), &bytes)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_owner_is_found_by_file() {
+        let locks = "1: POSIX  ADVISORY  WRITE 11 08:01:131 0 EOF\n\
+                     2: -> FLOCK  ADVISORY  WRITE 12 08:01:131 0 EOF\n\
+                     3: FLOCK  ADVISORY  WRITE 13 08:01:1310 0 EOF\n\
+                     4: FLOCK  ADVISORY  WRITE 14 08:01:131 0 EOF\n";
+        assert_eq!(owner_in(locks, "08:01:131"), Some(14));
+        assert_eq!(owner_in(locks, "08:01:13"), None);
+        assert_eq!(owner_in("", "08:01:131"), None);
+    }
+
+    #[test]
+    fn held_locks_are_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let free = (LockState::Free, LockState::Free);
+        assert_eq!(lock_states(dir.path()).unwrap(), free);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        let held = take_lock(dir.path()).unwrap();
+        let (store, watch) = lock_states(dir.path()).unwrap();
+        assert!(matches!(store, LockState::Held { .. }), "{store:?}");
+        assert_eq!(watch, LockState::Free);
+        drop(held);
+        assert_eq!(lock_states(dir.path()).unwrap(), free);
+    }
 }

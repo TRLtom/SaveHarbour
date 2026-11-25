@@ -187,6 +187,16 @@ impl CredentialStore {
         Self { keyring, file, fsx }
     }
 
+    /// Whether the keyring answers. Looks for an entry that need not exist.
+    pub fn check_keyring(&self) -> std::result::Result<(), KeyringUnavailable> {
+        self.keyring.get("saveharbour/doctor").map(drop)
+    }
+
+    /// Where secrets go if the keyring cannot be used.
+    pub fn fallback_file(&self) -> &Path {
+        &self.file
+    }
+
     /// Find credentials: keyring, then file, then [`Error::CredentialsMissing`].
     pub fn resolve(&self, name: &str) -> Result<(Credentials, Source)> {
         check_ref(name)?;
@@ -295,6 +305,18 @@ fn check_private(path: &Path) -> Result<()> {
 #[allow(clippy::unnecessary_wraps)]
 fn check_private(_: &Path) -> Result<()> {
     Ok(())
+}
+
+/// Name for credentials of this server. Another server gets another name, so a
+/// password is never sent to one it was not entered for.
+pub fn default_ref(kind: BackendKind, endpoint: &str) -> String {
+    let kind = match kind {
+        BackendKind::Local => "local",
+        BackendKind::Webdav => "webdav",
+        BackendKind::S3 => "s3",
+    };
+    let server = blake3::hash(endpoint.trim_end_matches('/').as_bytes()).to_hex();
+    format!("saveharbour/{kind}/{}", &server[..16])
 }
 
 /// Check the name of a set of credentials, e.g. `saveharbour/s3/default`.

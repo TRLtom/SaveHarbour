@@ -588,7 +588,7 @@ impl Service {
         if self.with_state(|s| s.paused || !s.configured) {
             return SYNC_EVERY;
         }
-        let Some(sets) = self.with_state(|s| s.listing.as_ref().map(to_sync)) else {
+        let Some(sets) = self.with_state(|s| s.listing.as_ref().map(Listing::to_sync)) else {
             return SYNC_SOON;
         };
         // Whoever holds `watch.lock` is the one that works in the background: a
@@ -724,15 +724,6 @@ impl Catalog for Looks {
 /// Whether to stop.
 fn wait(rx: &Receiver<Msg>, time: Duration) -> bool {
     matches!(rx.recv_timeout(time), Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected))
-}
-
-/// Games to sync. Of several installs those with saves; if that leaves more than
-/// one, the engine refuses to guess.
-fn to_sync(l: &Listing) -> Vec<SaveSet> {
-    let present =
-        |id: &str| l.installs.iter().any(|o| o.set.game_id == id && o.present && !o.excluded);
-    let games = l.installs.iter().filter(|o| !o.excluded);
-    games.filter(|o| o.present || !present(&o.set.game_id)).map(|o| o.set.clone()).collect()
 }
 
 /// Spreads devices' retries; need not be random.

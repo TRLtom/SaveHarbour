@@ -49,6 +49,7 @@ struct State {
     started: bool,
     suspect: bool,
     restarts: u32,
+    stopped: bool,
 }
 
 /// Starts rclone when it is first needed, and again when it is gone or hangs:
@@ -67,6 +68,9 @@ impl Supervisor {
 
     pub(super) fn endpoint(&self) -> Result<Arc<Endpoint>> {
         let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if st.stopped {
+            return Err(Error::BackendUnavailable("rclone: it was stopped".into()));
+        }
         if let Some(s) = &mut st.sidecar {
             let endpoint = s.endpoint();
             if s.alive() && (!st.suspect || st.sidecar.as_ref().is_some_and(|s| s.healthy())) {
@@ -96,6 +100,12 @@ impl Supervisor {
             }
             st.started = true;
         }
+    }
+
+    /// No rclone from here on.
+    pub(super) fn stop(&self) {
+        let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        (st.sidecar, st.stopped) = (None, true);
     }
 
     /// rclone answered, if only with an error.
@@ -197,21 +207,38 @@ fn obscure(
     cmd.envs(base.iter().map(|(k, v)| (k, v)));
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = Running(cmd.spawn().map_err(|e| failed(&e))?);
-    let (stdin, stdout) = (child.0.stdin.take(), child.0.stdout.take());
-    if let Some(mut w) = stdin {
+    if let Some(mut w) = child.0.stdin.take() {
         // If it does not read, it does not answer either.
         let _ = w.write_all(clear.expose().as_bytes()).and_then(|()| w.write_all(b"\n"));
     }
+    match reply(&mut child) {
+        Some(text) if !text.trim().is_empty() => Ok(text.trim().to_owned().into()),
+        _ => Err(LaunchError::Failed("`rclone obscure` failed".into())),
+    }
+}
+
+/// What a short-lived rclone prints.
+fn reply(child: &mut Running) -> Option<String> {
     let (tx, rx) = mpsc::channel();
+    let stdout = child.0.stdout.take();
     std::thread::spawn(move || {
         let mut text = String::new();
         let read = stdout.map(|o| o.take(MAX_LINE).read_to_string(&mut text));
         let _ = tx.send(read.is_some_and(|r| r.is_ok()).then_some(text));
     });
-    match rx.recv_timeout(START_TIMEOUT) {
-        Ok(Some(text)) if !text.trim().is_empty() => Ok(text.trim().to_owned().into()),
-        _ => Err(LaunchError::Failed("`rclone obscure` failed".into())),
-    }
+    rx.recv_timeout(START_TIMEOUT).ok().flatten()
+}
+
+pub(super) fn version(bin: &Path) -> Result<String> {
+    let bad = |why: String| Error::BackendUnavailable(format!("{}: {why}", bin.display()));
+    let mut cmd = command(bin);
+    cmd.args(["version", "--config="]).envs(env::base(|n| std::env::var_os(n)));
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = Running(cmd.spawn().map_err(|e| bad(format!("cannot be started: {e}")))?);
+    let text = reply(&mut child).unwrap_or_default();
+    let version = text.lines().next().and_then(|l| l.trim().strip_prefix("rclone "));
+    let version = version.filter(|v| v.chars().all(|c| c.is_ascii_graphic()));
+    version.map(str::to_owned).ok_or_else(|| bad("does not say its version".into()))
 }
 
 /// With an empty environment.
@@ -363,6 +390,17 @@ mod tests {
         assert_eq!(w.launches.load(SeqCst), 1);
         drop(s);
         assert_eq!(w.stopped.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn stopped_for_good() {
+        let (w, s) = fixture();
+        s.endpoint().unwrap();
+        s.stop();
+        assert_eq!(w.stopped.load(SeqCst), 1);
+        s.note_answer();
+        assert!(matches!(s.endpoint(), Err(Error::BackendUnavailable(_))));
+        assert_eq!(w.launches.load(SeqCst), 1);
     }
 
     #[test]

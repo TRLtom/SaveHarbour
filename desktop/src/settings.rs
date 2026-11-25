@@ -16,8 +16,7 @@ const OURS: &str = "saveharbour/desktop/";
 /// The usual place: the keyring, with the file next to `config.toml` that other
 /// front ends may have written.
 pub fn credentials(setup: &Setup) -> CredentialStore {
-    let file = setup.config_path.with_file_name("credentials.toml");
-    CredentialStore::new(Box::new(OsKeyring), file, Fsx::default())
+    setup.credentials(Box::new(OsKeyring))
 }
 
 /// What the form sends. No `Debug`: it carries a secret.

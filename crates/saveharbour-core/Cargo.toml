@@ -51,7 +51,7 @@ default-features = false
 features = ["windows-native"]
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 atomicwrites = "0.4" # MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH) without unsafe here
