@@ -46,7 +46,7 @@ pub(crate) fn commit(
         device_id: store.device_id().to_owned(),
         parent: store.head(&set.game_id)?.map(|h| h.snapshot_id),
         created_at: store.now(),
-        skew_ms: 0,
+        skew_ms: store.skew().smoothed_ms(),
         trigger,
         tags: Vec::new(),
         engine: env!("CARGO_PKG_VERSION").to_owned(),

@@ -18,9 +18,11 @@ mod plan;
 mod recover;
 
 pub use apply::{RestoreReport, restore};
+pub(crate) use plan::any_excluded;
 pub use plan::{Change, ChangeKind, preview};
 pub use recover::{Recovery, recover_all, recover_game};
 
+pub(crate) use apply::restore_expecting;
 pub(crate) use journal::referenced_snapshots;
 
 use crate::error::{Error, IoExt, Result};

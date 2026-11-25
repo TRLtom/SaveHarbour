@@ -7,6 +7,7 @@ mod snapshot;
 pub use path::{Os, PathEnv, StoredPath};
 pub(crate) use path::{find_case_insensitive, is_too_broad, placeholder};
 pub use save_set::{Launcher, ProcessHints, SaveSet};
+pub(crate) use snapshot::same_files;
 pub use snapshot::{FileEntry, Hash, Head, Snapshot, Trigger};
 
 /// A fresh ULID string.

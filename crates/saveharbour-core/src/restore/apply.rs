@@ -8,7 +8,7 @@ use crate::capture::{Captured, capture};
 use crate::engine::SNAPSHOT_FLOOR;
 use crate::error::{Error, IoExt, Result};
 use crate::fsx::{Attrs, STAGING_PREFIX};
-use crate::model::{SaveSet, Trigger, new_ulid};
+use crate::model::{FileEntry, SaveSet, Trigger, new_ulid, same_files};
 use crate::resolve::scan;
 use crate::seam::Site;
 use serde::Serialize;
@@ -29,6 +29,16 @@ pub struct RestoreReport {
 
 /// Restore `target_id` of `set`'s game. See the module documentation.
 pub fn restore(ctx: &Context<'_>, set: &SaveSet, target_id: &str) -> Result<RestoreReport> {
+    restore_expecting(ctx, set, target_id, None)
+}
+
+/// [`restore`], but only if the live saves are exactly `expected`.
+pub(crate) fn restore_expecting(
+    ctx: &Context<'_>,
+    set: &SaveSet,
+    target_id: &str,
+    expected: Option<&[FileEntry]>,
+) -> Result<RestoreReport> {
     ctx.check_idle(set)?;
     let target = ctx.store.snapshot(&set.game_id, target_id)?;
     for f in &target.files {
@@ -45,6 +55,10 @@ pub fn restore(ctx: &Context<'_>, set: &SaveSet, target_id: &str) -> Result<Rest
 
     // S3: committed and fsynced before any live change, or we stop here.
     let pre = capture(ctx.store, set, Trigger::PreRestore, ctx.manifest_rev.clone())?;
+
+    if expected.is_some_and(|e| !same_files(e, &pre.snapshot.files)) {
+        return Err(Error::Changed(roots.into_iter().next().unwrap_or_default()));
+    }
 
     let current: BTreeMap<PathBuf, _> = pre
         .scan

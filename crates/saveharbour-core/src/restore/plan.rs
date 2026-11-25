@@ -108,6 +108,21 @@ pub(super) fn check_no_symlink(root: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Whether `snap` holds files the user excludes on this device. A restore skips
+/// them, so the saves would not be those of the snapshot.
+pub(crate) fn any_excluded(set: &SaveSet, snap: &Snapshot) -> Result<bool> {
+    if set.excludes.is_empty() {
+        return Ok(false);
+    }
+    let mut env = set.env.clone();
+    if let Some(id) = scan(set)?.store_user_id {
+        env.values.insert("storeUserId".into(), id);
+    }
+    let stored: Vec<_> = snap.files.iter().map(|f| f.path.clone()).collect();
+    let dests = env.concretize(&stored)?;
+    Ok(dests.iter().any(|d| set.excludes.iter().any(|p| covers(&set.env, p, d))))
+}
+
 /// Diff the current files against the targets, in the order to apply.
 pub(super) fn diff<'s>(
     set: &SaveSet,

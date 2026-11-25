@@ -17,12 +17,13 @@ use crate::error::{Error, IoExt, Result};
 use crate::fsx::Fsx;
 use crate::model::{Head, Snapshot, valid_id};
 use crate::seam::{Clock, Site};
+use crate::skew::Skew;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 /// Store format version.
 pub const FORMAT: u32 = 1;
@@ -44,8 +45,11 @@ pub struct DeviceFile {
     /// Last write.
     #[serde(with = "time::serde::rfc3339")]
     pub last_seen: time::OffsetDateTime,
-    /// Clock skew.
+    /// Clock skew, smoothed.
     pub clock_skew_ms: i64,
+    /// The measurements behind it, so that others can judge it.
+    #[serde(default)]
+    pub skew_samples_ms: Vec<i64>,
 }
 
 /// A snapshot manifest that could not be used.
@@ -64,6 +68,7 @@ pub struct Store {
     device_id: String,
     fsx: Fsx,
     clock: Arc<dyn Clock>,
+    skew: Arc<RwLock<Skew>>,
 }
 
 impl Store {
@@ -72,7 +77,13 @@ impl Store {
         if !valid_id(device_id) {
             return Err(Error::Invalid(format!("device id {device_id:?}")));
         }
-        let store = Self { root: root.to_owned(), device_id: device_id.to_owned(), fsx, clock };
+        let store = Self {
+            root: root.to_owned(),
+            device_id: device_id.to_owned(),
+            fsx,
+            clock,
+            skew: Arc::default(),
+        };
         let path = root.join("STORE.json");
         match read_json::<StoreFile>(&path)? {
             Some(f) if f.format == FORMAT => {}
@@ -133,6 +144,15 @@ impl Store {
         self.clock.now()
     }
 
+    /// Clock skew, as recorded in new snapshots.
+    pub fn skew(&self) -> Skew {
+        self.skew.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(crate) fn set_skew(&self, skew: Skew) {
+        *self.skew.write().unwrap_or_else(PoisonError::into_inner) = skew;
+    }
+
     fn snapshot_path(&self, game: &str, id: &str) -> Result<PathBuf> {
         if !valid_id(game) || !valid_id(id) {
             return Err(Error::Invalid(format!("snapshot {game:?}/{id:?}")));
@@ -154,6 +174,17 @@ impl Store {
             }
         }
         self.write_json(Site::Snapshot, &path, snap)
+    }
+
+    /// [`Store::commit`] a snapshot another device made. One that is already here
+    /// is left alone (S8), but has to be the same.
+    pub fn import(&self, snap: &Snapshot) -> Result<()> {
+        match self.snapshot(&snap.game_id, &snap.id) {
+            Ok(here) if here == *snap => Ok(()),
+            Ok(_) => Err(Error::Integrity(format!("snapshot {} differs", snap.id))),
+            Err(Error::NotFound(_)) => self.commit(snap),
+            Err(e) => Err(e),
+        }
     }
 
     /// Load and validate a snapshot.
@@ -208,6 +239,17 @@ impl Store {
         self.write_json(Site::Head, &self.head_path(game, &self.device_id)?, &head)
     }
 
+    /// Games this device has a head for.
+    pub fn games_with_head(&self) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for dir in list(&self.root.join("heads"))? {
+            if dir.join(format!("{}.json", self.device_id)).is_file() {
+                out.push(file_name(&dir));
+            }
+        }
+        Ok(out)
+    }
+
     /// Every device's head, as `(game, head)`. Fails if any is unreadable.
     pub fn all_heads(&self) -> Result<Vec<(String, Head)>> {
         let mut out = Vec::new();
@@ -225,14 +267,21 @@ impl Store {
 
     /// Record this device in the store.
     pub fn write_device(&self, name: &str, platform: &str) -> Result<()> {
-        let file = DeviceFile {
+        let file = self.device_file(name, platform);
+        let path = self.root.join("devices").join(format!("{}.json", self.device_id));
+        self.write_json(Site::State, &path, &file)
+    }
+
+    /// What this device says about itself.
+    pub fn device_file(&self, name: &str, platform: &str) -> DeviceFile {
+        let skew = self.skew();
+        DeviceFile {
             name: name.to_owned(),
             platform: platform.to_owned(),
             last_seen: self.clock.now(),
-            clock_skew_ms: 0,
-        };
-        let path = self.root.join("devices").join(format!("{}.json", self.device_id));
-        self.write_json(Site::State, &path, &file)
+            clock_skew_ms: skew.smoothed_ms(),
+            skew_samples_ms: skew.samples_ms().to_vec(),
+        }
     }
 
     fn write_json<T: Serialize>(&self, site: Site, path: &Path, value: &T) -> Result<()> {

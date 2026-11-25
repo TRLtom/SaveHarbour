@@ -127,6 +127,11 @@ impl Snapshot {
         self.files.iter().map(|f| f.size).sum()
     }
 
+    /// Whether the saves are the same: paths and content, not times and modes.
+    pub fn same_files(&self, other: &Self) -> bool {
+        same_files(&self.files, &other.files)
+    }
+
     /// Structural checks after loading from a store that may be shared.
     pub fn validate(&self, game_id: &str, id: &str) -> Result<()> {
         let mut paths: Vec<_> = self.files.iter().map(|f| &f.path).collect();
@@ -143,6 +148,16 @@ impl Snapshot {
             false => Err(Error::Integrity(format!("snapshot {game_id}/{id} is malformed"))),
         }
     }
+}
+
+/// [`Snapshot::same_files`] for bare file lists.
+pub(crate) fn same_files(a: &[FileEntry], b: &[FileEntry]) -> bool {
+    let key = |f: &FileEntry| (f.path.clone(), f.hash);
+    let (mut a, mut b): (Vec<_>, Vec<_>) =
+        (a.iter().map(key).collect(), b.iter().map(key).collect());
+    a.sort();
+    b.sort();
+    a == b
 }
 
 /// A device's current position for one game.

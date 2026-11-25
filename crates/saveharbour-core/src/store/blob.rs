@@ -50,9 +50,7 @@ impl Store {
                 // Deduplicated. Mark it fresh so that GC's grace period restarts.
                 return self.fsx.touch(Site::Blob, &dest, self.clock.now().into());
             }
-            // Never overwrite (S8): set the damaged blob aside, then write anew.
-            let aside = dest.with_extension(format!("corrupt-{}", crate::model::new_ulid()));
-            self.fsx.rename(Site::Blob, &dest, &aside)?;
+            self.set_aside(&dest)?;
         }
         let mut src = open()?;
         self.fsx.write_atomic(Site::Blob, &dest, |w| {
@@ -72,6 +70,38 @@ impl Store {
             match Hash::from(hasher.finalize()) == *hash {
                 true => Ok(()),
                 false => Err(Error::Changed(what.to_owned())),
+            }
+        })
+    }
+
+    /// Never overwrite (S8): set a damaged blob aside, so it can be written anew.
+    fn set_aside(&self, dest: &Path) -> Result<()> {
+        let aside = dest.with_extension(format!("corrupt-{}", crate::model::new_ulid()));
+        self.fsx.rename(Site::Blob, dest, &aside)
+    }
+
+    /// Store a blob file that comes from elsewhere. `fetch` writes the file as it
+    /// is stored; it becomes visible only once its content is verified (S9).
+    pub fn import_blob(
+        &self,
+        hash: &Hash,
+        size: u64,
+        fetch: impl FnOnce(&mut dyn Write) -> Result<()>,
+    ) -> Result<()> {
+        let dest = self.blob_path(hash);
+        if dest.exists() {
+            if self.check_blob(hash, Some(size)).is_ok() {
+                return self.fsx.touch(Site::Blob, &dest, self.clock.now().into());
+            }
+            self.set_aside(&dest)?;
+        }
+        self.fsx.write_atomic(Site::Blob, &dest, |out| {
+            let mut v = Verifier { out, head: Vec::new(), body: None, size, bad: false };
+            let fetched = fetch(&mut v);
+            let intact = !v.bad && (fetched.is_err() || v.matches(hash));
+            match intact {
+                true => fetched,
+                false => Err(Error::Integrity(format!("blob {hash}: download is corrupt"))),
             }
         })
     }
@@ -144,6 +174,93 @@ impl Store {
             }
         }
         Ok(out)
+    }
+}
+
+/// Passes a blob file through while decoding and hashing it.
+struct Verifier<'a> {
+    out: &'a mut dyn Write,
+    head: Vec<u8>,
+    body: Option<Body>,
+    size: u64,
+    bad: bool,
+}
+
+enum Body {
+    Plain(Box<Digest>),
+    Zstd(Box<zstd::stream::write::Decoder<'static, Digest>>),
+}
+
+struct Digest {
+    hasher: blake3::Hasher,
+    total: u64,
+    limit: u64,
+}
+
+impl Write for Digest {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.total += buf.len() as u64;
+        if self.total > self.limit {
+            return Err(io::Error::other("larger than recorded"));
+        }
+        self.hasher.update(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Verifier<'_> {
+    fn decode(&mut self, buf: &[u8]) -> io::Result<()> {
+        let need = (MAGIC.len() + 1 - self.head.len()).min(buf.len());
+        let (head, rest) = buf.split_at(need);
+        self.head.extend_from_slice(head);
+        if self.body.is_none() && self.head.len() == MAGIC.len() + 1 {
+            let digest = Digest { hasher: blake3::Hasher::new(), total: 0, limit: self.size };
+            self.body = Some(match (self.head.starts_with(MAGIC), self.head[MAGIC.len()]) {
+                (true, 0) => Body::Plain(Box::new(digest)),
+                (true, FLAG_ZSTD) => {
+                    Body::Zstd(Box::new(zstd::stream::write::Decoder::new(digest)?))
+                }
+                _ => return Err(io::Error::other("not a blob")),
+            });
+        }
+        match &mut self.body {
+            Some(Body::Plain(d)) => d.write_all(rest),
+            Some(Body::Zstd(d)) => d.write_all(rest),
+            None => Ok(()),
+        }
+    }
+
+    fn matches(&mut self, hash: &Hash) -> bool {
+        let digest = match &mut self.body {
+            Some(Body::Plain(d)) => &mut **d,
+            Some(Body::Zstd(d)) => {
+                if d.flush().is_err() {
+                    return false;
+                }
+                d.get_mut()
+            }
+            None => return false,
+        };
+        digest.total == self.size && Hash::from(digest.hasher.finalize()) == *hash
+    }
+}
+
+impl Write for Verifier<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if let Err(e) = self.decode(buf) {
+            self.bad = true;
+            return Err(e);
+        }
+        self.out.write_all(buf)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
     }
 }
 

@@ -5,6 +5,7 @@
 //! - only [`restore`] can build the writer that changes save roots;
 //! - [`store`] does not depend on [`platform`];
 //! - [`discovery`] and [`resolve`] are read-only;
+//! - [`sync`] works through engine, store and backends, never on files itself;
 //! - secrets are only opened where they are stored or handed to rclone.
 
 pub mod backend;
@@ -24,6 +25,7 @@ pub mod seam;
 pub mod secret;
 pub mod skew;
 pub mod store;
+pub mod sync;
 pub mod watch;
 
 pub use capture::{Captured, capture};
