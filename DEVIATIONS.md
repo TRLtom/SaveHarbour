@@ -7,7 +7,7 @@ differ. Each line: the call, then why.
 
 - **Two crates, not nine.** The brief asks for `saveharbour-core` + `saveharbour-cli`; §15's crates are modules of core. Boundaries are enforced by `tests/architecture.rs` (text search) and module privacy instead of crate visibility.
 - **Manifest pinned to a commit, refreshed at most weekly.** The brief says pin, §8 says latest. `DEFAULT_REV` is a commit, `[manifest] rev` changes it, the ETag / ≥95% / full-parse rules of §8 apply. Consequence: new games need a new pin.
-- **Only `scan` uses the network** (`--offline` disables it). Every other command uses the cache.
+- **Only `scan` uses the network** (`--offline` disables it). Every other command uses the cache. Since 2026-11-25 the sync commands also use it, if a remote backend is set up.
 - **CLI names follow the brief** (`snapshot`, `list`, `override`), not §13 (`backup`, `history`, `games`).
 - **"S6 never touch a running game" in the brief is S2 in §11.** Implemented and tested as S2. S6 (the `run` launch wrapper) is D9 in §16, but the D9 brief does not ask for it: still not built.
 - **"Refcounted blobs" are counted from the snapshot files on every GC run**, never stored. Stored counters can drift; §7 asks for mark-and-sweep.
@@ -67,7 +67,7 @@ differ. Each line: the call, then why.
 
 ## Remote storage and credentials (D14–D15, 2026-11-25)
 
-- **§15 puts remote backends in the closed `sync` crate; they are modules of the MIT core here** (brief). Gate and policy stay outside: nothing in the CLI calls them yet.
+- **§15 puts remote backends in the closed `sync` crate; they are modules of the MIT core here** (brief). Gate and policy stay outside. (The CLI calls them since D18.)
 - **The local `Store` is unchanged and not behind `StorageBackend`.** The trait is for copies of the store; `LocalBackend` is its reference implementation, on the same layout.
 - **`keyring` 3, not 4:** it reaches Secret Service without an async runtime and with libdbus compiled in, which the static Deck build needs. `Cargo.lock` lists its zbus/openssl alternatives, but they are not compiled.
 - **A keyring in which the entry is missing also falls through to `credentials.toml`**, not just an unusable one. If the keyring is out of reach when credentials are replaced, its older entry wins again once it is back.
@@ -109,7 +109,7 @@ differ. Each line: the call, then why.
 - **The own head on the backend counts as another device's if it is not the one last written**, e.g. after adopting an id or losing `sync.json`. Adopting an id that is still in use elsewhere cannot be detected.
 - **Unreadable heads of other devices are skipped**; a gap in the history counts as "does not descend". At worst that asks.
 - **History is walked to its root through manifests**, remembered in memory. Remote retention (D18) must keep ancestors or accept conflicts; the remote is never pruned in this job.
-- **The sync module is in the MIT core**, like the backends (§15: closed). No CLI command or daemon trigger calls it yet (FR-15).
+- **The sync module is in the MIT core**, like the backends (§15: closed). No daemon trigger calls it yet (FR-15); the CLI does since D18.
 - **The engine lock is held during transfers**, so a slow download delays other commands.
 - **The device id stays a v4 UUID** (122 random bits). A name in `device.json` wins over `config.toml`.
 - **Windows was type-checked and linted only** (no Windows linker here); CI runs the tests there.
@@ -137,6 +137,31 @@ differ. Each line: the call, then why.
 - **Windows was type-checked and linted with a stand-in C toolchain**, never linked or run. CI compiles the tests there but does not run them: test binaries lack the manifest the GUI libraries need. Logout on Windows is not an orderly quit, so a pending exit snapshot can be missed.
 - **No notifications, installer or signing** (§14): not in the brief.
 - **Not verified:** the tray icon on a real desktop, a real rclone, a real keyring, the conflict screen with a live conflict.
+
+## Sync in the CLI (D18, 2026-11-25)
+
+- **No licence gate and no retention tiers.** D18 in §16 has both; the brief asks for the wiring only.
+- **Exit code 11 (§13, conflict pending) is not used**: the brief says conflicts are not errors. 20, 21 and 40 (also for a full backend) are, and 130 after a signal. `doctor` is 0 or 1.
+- **A game that fails makes `sync` fail, with 1, 30 or 40.** Running games, saves that changed meanwhile and vanished saves are skips, so 0.
+- **An unreachable backend does not end `sync` early**: the local snapshots are taken first (S10), then it exits with 20 or 21.
+- **The backend is asked before the engine is opened**, as in the desktop app, so a dead server does not block other commands. It is probed twice per sync therefore.
+- **`sync` does not ask for `watch.lock`**, unlike the desktop app: it is a foreground command, and on a Deck `watch` always runs. Cost: an exit snapshot during a long transfer can be missed. It prints a note, and the next sync takes it.
+- **Default `credential_ref` is `saveharbour/<kind>/<hash of the endpoint>`**, not §9's `…/default`: credentials then never follow the configuration to another server.
+- **The secret is read from a prompt or stdin, never from an argument or the environment.** `rpassword` is the one new dependency: hidden input on both systems without `unsafe`.
+- **The CLI writes the `credentials.toml` fallback** (brief), with a warning; the desktop app still does not.
+- **`backend show` hides all but kind and endpoint while the section is invalid**: what is wrong there may be a secret in the wrong place. A secret given as a valid-looking `credential_ref` or bucket cannot be told apart.
+- **`conflict defer` changes nothing**: pending is the state of a conflict until somebody chooses, and the on-disk format is fixed. It checks that there is one.
+- **`conflict use --device`** takes the two devices of the pending conflict only. A third device's version is compared at the next sync.
+- **The other device's name is shown in conflicts only if the store is shared**; otherwise its id (see D19).
+- **`devices adopt` refuses ids that neither store nor backend know**: a typing error would become a new identity.
+- **`doctor` does not open the engine**, so it works while the lock is held, and changes nothing but probe files that it removes. **Who holds a lock** is known on Linux only (`/proc/locks`); elsewhere, and where the file system hides it, it says "another process". An unheld lock is taken for an instant to find out.
+- **`doctor`'s last error class is that of the last CLI sync**, from the new `last-sync.json` in the state folder (time and error kinds only). The syncer's own state is in memory, and the desktop app does not write the file. Store, backend and `sync.json` formats are unchanged.
+- **There are no log files.** `--verbose` goes to stderr: object names, times, and error texts already cleared by the backend.
+- **After a signal rclone is stopped, then the command exits with 130.** A second signal exits at once and, like SIGKILL, can leave rclone running (Ctrl-C in a terminal reaches rclone as well).
+- **The tests' fake backend, keyring, rclone and home are debug-only flags**, like `--fake-running`. The real rclone path is covered by a script that prints its environment and fails.
+- **New in core:** `sync::conflicts`, `Listing::to_sync` and `Setup::credentials` (moved from the desktop app), `Setup::lenient`, `lock_states`, `rclone::version`, `RcloneBackend::stop`, `Store::devices`. The sync algorithm is unchanged.
+- **Not verified:** MinIO, a real rclone, a real keyring. Windows was type-checked and linted with a stand-in C toolchain; CI runs the tests there.
+- **The Decky plugin still says that sync is unsupported**; wiring it up is not in the brief.
 
 ## Data and discovery
 

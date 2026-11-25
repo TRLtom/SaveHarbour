@@ -20,9 +20,9 @@ line on stdout, UTF-8, flushed after each line. stderr is free text for logs.
 
 ## Life cycle
 
-- **Start:** run `saveharbour --json scan` first, at least once. It is the only
-  command that uses the network, and without its game database `watch` finds
-  nothing. A running daemon picks the database up by itself.
+- **Start:** run `saveharbour --json scan` first, at least once. `watch` uses
+  no network, and without the game database of `scan` it finds nothing. A
+  running daemon picks the database up by itself.
 - **Stop:** SIGTERM or SIGINT. A game that has already exited is snapshotted
   first; then comes `stopped`, exit code 0. Allow it a few seconds before
   SIGKILL, which is safe for the store but may miss that snapshot. A second

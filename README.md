@@ -15,8 +15,9 @@ cargo test
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
-Tests never use the network. There is no telemetry. The only network request is
-the Ludusavi manifest download by `scan` (skip it with `scan --offline`).
+Tests never use the network. There is no telemetry. Network requests are the
+Ludusavi manifest download by `scan` (skip it with `scan --offline`) and, once you
+have set up a remote backend, `sync`, `devices`, `doctor` and `backend test`.
 
 The desktop app is not built by default. On Linux it needs
 `libwebkit2gtk-4.1-dev` and `libayatana-appindicator3-dev`:
@@ -53,6 +54,9 @@ saveharbour restore hades-ii <snapshot> --dry-run
 saveharbour restore hades-ii <snapshot>
 saveharbour verify
 saveharbour gc --dry-run
+saveharbour backend set s3 …          # sync between devices: docs/sync.md
+saveharbour sync
+saveharbour doctor                   # what is wrong?
 saveharbour override new --name "My Game" "~/games/my game/saves"
 ```
 
@@ -66,7 +70,8 @@ without an install the engine knows of (custom games) it cannot tell, and
 takes `--json`; `watch` then prints [events](docs/events.md).
 
 Exit codes: 0 ok, 1 other, 2 usage/not found, 10 game running or unknown,
-30 integrity, 40 disk space.
+20 backend unreachable, 21 credentials missing or rejected, 30 integrity, 40 disk
+or backend full, 130 interrupted. A pending conflict is not an error.
 
 ## Reading order for review
 
