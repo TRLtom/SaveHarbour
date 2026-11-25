@@ -58,7 +58,7 @@ and both reviews must have passed. Confirm the numbers in Steamworks.
 | Backend contract on a Deck | Done on 2026-11-24 for the earlier backend; repeat, `main.py` has changed |
 | Panel seen on a display | Open: `[TOM]` run each state on a Deck |
 | Public source | `[TOM]` make the repository public |
-| Licence | `[TOM]` LICENSE is MIT, `package.json` says BSD-3-Clause. Keep the template's notice if its files are used |
+| Licence | Done: LICENSE is MIT and `plugin/package.json` says MIT |
 | `pnpm-lock.yaml`, lockfileVersion 9.0 | Open: the repository has npm's `package-lock.json` |
 | Repository layout: plugin at root of a submodule | `[TOM]` ours is in `plugin/`; ask, or split the repository |
 | Engine built from source in Decky's CI (`backend/`) | Open: `[TOM]` confirm current rule |
