@@ -63,6 +63,26 @@ pub enum Error {
     /// A save location is not available, e.g. its SD card is not mounted.
     #[error("offline: {0}")]
     Offline(String),
+    /// A storage backend failed in a way that may pass: network, 5xx.
+    #[error("storage backend: {msg}")]
+    Backend {
+        /// HTTP status reported by the backend, if one was seen.
+        status: Option<u16>,
+        /// What happened. Never contains credentials.
+        msg: String,
+    },
+    /// The backend cannot be used on this machine, e.g. rclone is missing.
+    #[error("storage backend unavailable: {0}")]
+    BackendUnavailable(String),
+    /// The backend refused the credentials (401/403).
+    #[error("credentials rejected: {0}")]
+    CredentialsRejected(String),
+    /// No usable credentials are stored.
+    #[error("credentials missing: {0}")]
+    CredentialsMissing(String),
+    /// The backend is full (507, `QuotaExceeded`).
+    #[error("storage quota exceeded: {0}")]
+    QuotaExceeded(String),
     /// A file kept changing while it was being read or restored.
     #[error("{} changed during the operation", .0.display())]
     Changed(PathBuf),
@@ -92,6 +112,11 @@ impl Error {
             Self::Parse { .. } => "parse",
             Self::Locked(_) => "locked",
             Self::Offline(_) => "offline",
+            Self::Backend { .. } => "backend",
+            Self::BackendUnavailable(_) => "backend_unavailable",
+            Self::CredentialsRejected(_) => "credentials_rejected",
+            Self::CredentialsMissing(_) => "credentials_missing",
+            Self::QuotaExceeded(_) => "quota_exceeded",
             Self::Changed(_) => "changed",
             Self::RecoveryPending { .. } => "recovery_pending",
         }

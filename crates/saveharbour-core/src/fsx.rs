@@ -87,7 +87,14 @@ impl Fsx {
         fill: impl FnOnce(&mut dyn Write) -> Result<T>,
     ) -> Result<T> {
         self.check(site, Step::Create).at(path)?;
-        let file = File::options().write(true).create_new(true).open(path).at(path)?;
+        let mut opts = File::options();
+        opts.write(true).create_new(true);
+        // Never readable by more people than the finished file, not even briefly.
+        #[cfg(unix)]
+        if let Some(mode) = attrs.mode {
+            std::os::unix::fs::OpenOptionsExt::mode(&mut opts, mode & 0o777);
+        }
+        let file = opts.open(path).at(path)?;
         let mut w = HookedWriter { file, fsx: self, site };
         let out = fill(&mut w)?;
         let file = w.file;
@@ -105,11 +112,21 @@ impl Fsx {
         dest: &Path,
         fill: impl FnOnce(&mut dyn Write) -> Result<T>,
     ) -> Result<T> {
+        self.write_atomic_with(site, dest, Attrs::default(), fill)
+    }
+
+    fn write_atomic_with<T>(
+        &self,
+        site: Site,
+        dest: &Path,
+        attrs: Attrs,
+        fill: impl FnOnce(&mut dyn Write) -> Result<T>,
+    ) -> Result<T> {
         let dir = dest.parent().unwrap_or(Path::new("."));
         self.create_dir_all(site, dir)?;
         let tmp = dir.join(format!("{TMP_PREFIX}{}", crate::model::new_ulid()));
         let done = self
-            .create_file(site, &tmp, Attrs::default(), fill)
+            .create_file(site, &tmp, attrs, fill)
             .and_then(|out| self.rename(site, &tmp, dest).map(|()| out));
         if done.is_err() {
             // Best effort: a leftover temp file is harmless and swept later.
@@ -121,6 +138,13 @@ impl Fsx {
     /// Atomically replace `dest` with `bytes`.
     pub fn write_bytes(&self, site: Site, dest: &Path, bytes: &[u8]) -> Result<()> {
         self.write_atomic(site, dest, |w| w.write_all(bytes).at(dest))
+    }
+
+    /// Atomically replace `dest` with `bytes`, readable by its owner only (0600).
+    /// On Windows the file inherits the ACL of its folder.
+    pub fn write_private(&self, site: Site, dest: &Path, bytes: &[u8]) -> Result<()> {
+        let attrs = Attrs { mode: Some(0o600), ..Attrs::default() };
+        self.write_atomic_with(site, dest, attrs, |w| w.write_all(bytes).at(dest))
     }
 
     /// Durable rename, replacing `to` if it exists.

@@ -18,6 +18,7 @@ pub mod platform;
 pub mod resolve;
 pub mod restore;
 pub mod seam;
+pub mod secret;
 pub mod store;
 pub mod watch;
 

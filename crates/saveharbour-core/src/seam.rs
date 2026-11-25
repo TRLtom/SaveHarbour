@@ -20,6 +20,8 @@ pub enum Site {
     Journal,
     Staging,
     Live,
+    Object,
+    Credentials,
 }
 
 /// Which step of a write is about to happen.
