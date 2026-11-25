@@ -87,6 +87,33 @@ differ. Each line: the call, then why.
 - **A password is not wiped from memory after use.**
 - **Not verified against a real rclone in this job** (none here, and the brief forbids downloading it). The rc API is tested against a stand-in; `real_rclone_conforms` in `tests/rclone.rs` is there to be run by hand.
 
+## Sync engine (D16–D17, 2026-11-25)
+
+- **The brief says push when "R descends from L"; §10 says when R is an *ancestor* of L.** §10 is implemented. The brief's wording would push an old version over a newer one.
+- **Pull also when R simply descends from L.** §10 step 3 asks for L == B, but B only changes on a restore or pull, so a device that only ever pushed would see every reply as a conflict. R contains L, so nothing is lost.
+- **Heads are at `devices/<id>/games/<game>/head.json` on the backend** (brief), not `heads/<game>/<id>.json` (§7). The local store keeps §7's layout.
+- **R is the newest of the heads that neither L nor another head already includes.** Taking simply the newest lets a wrong clock hide a successor forever.
+- **Merges are tags.** When L wins, a successor of L tagged `merged:<R>` is made, so others follow instead of finding the same conflict again. The schema has one `parent`; tags are free text, so the snapshot format is unchanged. It keeps the time and device of L.
+- **"Retagged" is a copy.** Snapshots are immutable (S8), so the loser gets a child with trigger and tag `conflict-loser`. Its 90 days count from the resolution. It is uploaded with the next push.
+- **Equal file sets without common history are not a conflict**: one device (smaller snapshot id) merges, the other pulls.
+- **An older snapshot the user restored becomes a new version** before syncing (same for a history with pruned snapshots). Otherwise the next pull would undo the restore.
+- **Skew comes from `probe()`**, right after writing the device file, not from that file's `Last-Modified`: on Nextcloud that is the client's own time, and skew would look like a trusted 0. A probe that took over 60 s, or during which the clock went back, is dropped.
+- **Trust needs two samples.** One agrees with nothing. Consequence: conflicts on a device's first sync always ask.
+- **An outlier is left out of the smoothed value but ends trust** until it has aged out ("trusted only if the samples agree").
+- **A snapshot's time is trusted only if its recorded skew is within 60 s of its device's smoothed skew.** Snapshots from before the first measurement record 0.
+- **`devices/<id>.json` has a new field, `skew_samples_ms`**, so that other devices can judge trust. It is written twice per sync (before and after measuring).
+- **Pending conflicts are never resolved by time later**, but end by themselves when another device's choice includes ours. Nothing of a pending game is uploaded.
+- **If saves change between snapshot and restore, the pull is aborted** (`changed`), also when no game was seen running.
+- **No saves on disk, but a head: left alone** (`no-saves`), neither pulled nor pushed as a deletion.
+- **A game with files excluded here that other devices sync is refused** (`invalid`): its snapshots would delete those files elsewhere.
+- **The own head on the backend counts as another device's if it is not the one last written**, e.g. after adopting an id or losing `sync.json`. Adopting an id that is still in use elsewhere cannot be detected.
+- **Unreadable heads of other devices are skipped**; a gap in the history counts as "does not descend". At worst that asks.
+- **History is walked to its root through manifests**, remembered in memory. Remote retention (D18) must keep ancestors or accept conflicts; the remote is never pruned in this job.
+- **The sync module is in the MIT core**, like the backends (§15: closed). No CLI command or daemon trigger calls it yet (FR-15).
+- **The engine lock is held during transfers**, so a slow download delays other commands.
+- **The device id stays a v4 UUID** (122 random bits). A name in `device.json` wins over `config.toml`.
+- **Windows was type-checked and linted only** (no Windows linker here); CI runs the tests there.
+
 ## Data and discovery
 
 - **No `index.sqlite` / `reindex` yet.** §6 calls it a disposable cache. `rusqlite` is used to read Lutris and GOG databases.
