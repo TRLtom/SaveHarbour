@@ -65,6 +65,28 @@ differ. Each line: the call, then why.
 - **Steam Cloud games are included by default** (they used to be excluded). A save the user expects to be backed up matters more than a duplicate, and excluding them made the free tier a no-op on a library where most games sync to the cloud. `steam-cloud` is still flagged in `scan`, and `override exclude` opts a game out.
 - **The Deck build is static (`x86_64-unknown-linux-musl`).** The glibc build needed 2.39, which is newer than some SteamOS releases; a static-pie binary has no floor at all. CI builds and checks it (`scripts/build-deck.sh`). Cost: the binary is ~10 MB and cannot use the system's nss/dlopen-based lookups, which nothing here needs.
 
+## Remote storage and credentials (D14–D15, 2026-11-25)
+
+- **§15 puts remote backends in the closed `sync` crate; they are modules of the MIT core here** (brief). Gate and policy stay outside: nothing in the CLI calls them yet.
+- **The local `Store` is unchanged and not behind `StorageBackend`.** The trait is for copies of the store; `LocalBackend` is its reference implementation, on the same layout.
+- **`keyring` 3, not 4:** it reaches Secret Service without an async runtime and with libdbus compiled in, which the static Deck build needs. `Cargo.lock` lists its zbus/openssl alternatives, but they are not compiled.
+- **A keyring in which the entry is missing also falls through to `credentials.toml`**, not just an unusable one. If the keyring is out of reach when credentials are replaced, its older entry wins again once it is back.
+- **`credentials.toml` that others can read is refused** (Unix). On Windows it has the ACL of its folder.
+- **`[backend]` is validated when used, not on load**: a bad one must not stop local backups. Unknown keys in it are refused then, so a secret there is noticed; its value is never kept. toml's error snippets are no longer shown, as they quote the file.
+- **`rcd` also gets `--rc-serve` and `--config=`**: downloads go through our own process (S9, and only `fsx` writes files), and the user's `rclone.conf` is not read. The rc user and password are in the environment, not on the command line.
+- **The child's environment is an allowlist** (temp folder, `SYSTEMROOT`). Proxies and custom CA variables are therefore not honoured.
+- **The WebDAV password is obscured by `rclone obscure -`** (stdin), because rclone expects that form in its environment.
+- **`RCLONE_IGNORE_TIMES`:** without it rclone skips a move onto a file of equal size on servers that cannot set times, and heads all have one size.
+- **WebDAV cannot replace atomically through rclone**: it deletes the old object, then moves. Only a device's own head is ever replaced. See `RcloneBackend`.
+- **S3 bodies given as bytes are one PUT up to 16 MiB**, above that one multipart upload (atomic as well). Files are one PUT up to 5 GiB.
+- **`probe` asks Nextcloud as plain WebDAV (`vendor=other`)** and S3 for server time; otherwise both return the client's own time and hide skew.
+- **Backend status codes are read from rclone's messages**, the only place they are. Quota wins over 403. Anything not recognised is retried, at most hourly.
+- **Missing credentials stop like rejected ones; a missing rclone is retried.** After a full backend, downloads go on.
+- **Three restarts are counted without an answer in between**, so a daemon survives rare crashes over months. After that the backend object stays unavailable.
+- **If the engine itself is killed with SIGKILL, rclone is left running.** It is stopped in every other case; `PR_SET_PDEATHSIG` needs `unsafe`, which is forbidden.
+- **A password is not wiped from memory after use.**
+- **Not verified against a real rclone in this job** (none here, and the brief forbids downloading it). The rc API is tested against a stand-in; `real_rclone_conforms` in `tests/rclone.rs` is there to be run by hand.
+
 ## Data and discovery
 
 - **No `index.sqlite` / `reindex` yet.** §6 calls it a disposable cache. `rusqlite` is used to read Lutris and GOG databases.

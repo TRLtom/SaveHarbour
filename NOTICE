@@ -7,3 +7,7 @@ MIT licence, Copyright (c) Matthew T. Kennerly.
 
 The Ludusavi manifest (https://github.com/mtkennerly/ludusavi-manifest) is
 fetched at run time. No part of its data is distributed with this repository.
+
+Linux builds with the `keyring` feature compile in libdbus
+(https://www.freedesktop.org/wiki/Software/dbus/), used under the Academic Free
+License 2.1.
