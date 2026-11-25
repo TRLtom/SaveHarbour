@@ -80,6 +80,20 @@ fn backends_are_independent_of_platform_and_saves() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
+/// §15: sync goes through engine, store and backends.
+#[test]
+fn sync_never_touches_files_or_the_platform() {
+    let bad = offenders(
+        &["std::fs", "fs::", "crate::fsx", "crate::platform", "crate::restore", "std::path"],
+        |f| !f.starts_with("sync/"),
+    );
+    assert!(bad.is_empty(), "{bad:?}");
+    let pure = offenders(&["SystemClock", "now_utc", "SystemTime", "Instant"], |f| {
+        !f.starts_with("sync/") && f != "skew.rs"
+    });
+    assert!(pure.is_empty(), "{pure:?}");
+}
+
 /// Secrets are opened where they are stored, and where rclone is given them.
 #[test]
 fn secrets_are_exposed_in_few_places() {

@@ -1,10 +1,12 @@
 //! In-memory backend with scripted failures, and the suite every backend passes.
 
+use super::TestClock;
 use saveharbour_core::backend::*;
+use saveharbour_core::seam::Clock;
 use saveharbour_core::{Error, Result};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
@@ -41,16 +43,41 @@ pub struct FakeBackend {
     pub puts: Mutex<Vec<Key>>,
     /// Number of puts attempted.
     pub attempts: Mutex<usize>,
+    /// The server's clock; [`SERVER_TIME`] without one.
+    pub clock: Mutex<Option<Arc<TestClock>>>,
+    /// Every call fails like this.
+    pub down: Mutex<Option<Fail>>,
+    /// Runs once, at the next `get` of a blob.
+    pub on_blob: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl FakeBackend {
     pub fn script(&self, steps: &[Option<Fail>]) {
         *self.script.lock().unwrap() = steps.iter().copied().collect();
     }
+
+    /// Change an object behind everyone's back.
+    pub fn tamper(&self, key: &str, content: Option<&[u8]>) {
+        let key = Key::new(key).unwrap();
+        let mut objects = self.objects.lock().unwrap();
+        match content {
+            Some(c) => objects.insert(key, c.to_vec()),
+            None => objects.remove(&key),
+        };
+    }
+
+    fn now(&self) -> OffsetDateTime {
+        self.clock.lock().unwrap().as_ref().map_or(SERVER_TIME, |c| c.now())
+    }
+
+    fn up(&self) -> Result<()> {
+        self.down.lock().unwrap().map_or(Ok(()), |f| Err(f.error()))
+    }
 }
 
 impl StorageBackend for FakeBackend {
     fn put(&self, key: &Key, body: Body<'_>) -> Result<()> {
+        self.up()?;
         *self.attempts.lock().unwrap() += 1;
         if let Some(Some(fail)) = self.script.lock().unwrap().pop_front() {
             return Err(fail.error());
@@ -63,17 +90,28 @@ impl StorageBackend for FakeBackend {
     }
 
     fn get(&self, key: &Key, out: &mut dyn Write) -> Result<u64> {
+        self.up()?;
+        if key.as_str().starts_with("blobs/")
+            && let Some(f) = self.on_blob.lock().unwrap().take()
+        {
+            f();
+        }
         let objects = self.objects.lock().unwrap();
         let bytes = objects.get(key).ok_or_else(|| Error::NotFound(key.to_string()))?;
-        out.write_all(bytes).unwrap();
+        let lost = |e: std::io::Error| Error::Backend { status: None, msg: e.to_string() };
+        out.write_all(bytes).map_err(lost)?;
         Ok(bytes.len() as u64)
     }
 
     fn stat(&self, key: &Key) -> Result<Option<ObjectMeta>> {
-        Ok(self.objects.lock().unwrap().get(key).map(|b| meta(key, b)))
+        self.up()?;
+        let now = self.now();
+        Ok(self.objects.lock().unwrap().get(key).map(|b| meta(key, b, now)))
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<ObjectMeta>> {
+        self.up()?;
+        let now = self.now();
         if !prefix.is_empty() {
             Key::new(prefix)?;
         }
@@ -82,7 +120,7 @@ impl StorageBackend for FakeBackend {
                 || k.as_str().strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/'))
         };
         let objects = self.objects.lock().unwrap();
-        Ok(objects.iter().filter(|(k, _)| inside(k)).map(|(k, b)| meta(k, b)).collect())
+        Ok(objects.iter().filter(|(k, _)| inside(k)).map(|(k, b)| meta(k, b, now)).collect())
     }
 
     fn delete(&self, key: &Key) -> Result<()> {
@@ -98,15 +136,16 @@ impl StorageBackend for FakeBackend {
     }
 
     fn probe(&self) -> Result<Probe> {
+        self.up()?;
         Ok(Probe {
             capabilities: Capabilities { atomic_replace: true, server_side_move: true },
-            server_time: Some(SERVER_TIME),
+            server_time: Some(self.now()),
         })
     }
 }
 
-fn meta(key: &Key, bytes: &[u8]) -> ObjectMeta {
-    ObjectMeta { key: key.clone(), size: bytes.len() as u64, modified: Some(SERVER_TIME) }
+fn meta(key: &Key, bytes: &[u8], now: OffsetDateTime) -> ObjectMeta {
+    ObjectMeta { key: key.clone(), size: bytes.len() as u64, modified: Some(now) }
 }
 
 pub fn read(b: &dyn StorageBackend, k: &str) -> Result<Vec<u8>> {
