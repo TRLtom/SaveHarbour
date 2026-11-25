@@ -62,6 +62,7 @@ committed. CI (the `check` job) still uses `--locked` on the unstamped tree.
 | `saveharbour-<ver>-aarch64-unknown-linux-musl.tar.gz` | experimental; may be absent |
 | `saveharbour-<ver>-x86_64-pc-windows-msvc.zip` | command line only |
 | `saveharbour-decky-v<ver>.zip` | Decky plugin plus the static engine |
+| `install.sh`, `install.ps1` | the installers themselves, so the download URL is versioned with the release |
 | `SHA256SUMS` | one line per asset |
 
 Unversioned aliases of each file are attached too, so
