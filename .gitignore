@@ -4,3 +4,4 @@
 proptest-regressions/
 *.zip
 /desktop/gen/
+dist/

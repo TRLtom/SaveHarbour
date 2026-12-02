@@ -1,0 +1,89 @@
+# Windows desktop build. The release workflow ships the command-line tool only;
+# the Tauri desktop app needs MSVC and WebView2, so it gets its own job here.
+#
+# Produces a portable zip (no installer, nothing signed):
+#   SaveHarbour-<ver>-windows-x86_64.zip
+#     SaveHarbour/SaveHarbour.exe        the desktop app
+#     SaveHarbour/saveharbour.exe        the command line
+#     SaveHarbour/INSTALL.txt
+#
+# Trigger: manually (Actions -> windows-desktop -> Run workflow), or on a v* tag.
+# The artifact is downloadable from the run summary; it is not published to the
+# release automatically, so a broken Windows build can never block a release.
+name: windows-desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: [".github/workflows/windows-desktop.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-desktop-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Version
+        id: v
+        run: echo "ver=$(node -p "require('./plugin/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build desktop app
+        run: cargo build --profile release-desktop -p saveharbour-desktop
+
+      - name: Build command line
+        run: cargo build --release -p saveharbour-cli
+
+      - name: Stage
+        run: |
+          set -euo pipefail
+          stage="stage/SaveHarbour"
+          mkdir -p "$stage"
+          cp target/release-desktop/saveharbour-desktop.exe "$stage/SaveHarbour.exe"
+          cp target/release/saveharbour.exe "$stage/saveharbour.exe"
+          cp LICENSE "$stage/"
+          cat > "$stage/INSTALL.txt" <<'EOT'
+SaveHarbour for Windows
+
+  SaveHarbour.exe     the desktop app — double-click. Needs the WebView2 runtime,
+                      which is already on Windows 11 and most Windows 10 installs.
+  saveharbour.exe     the command line, for scripting and sync
+
+This build is not code-signed, so SmartScreen will warn the first time. Choose
+"More info" then "Run anyway". Verify the download against SHA256SUMS if you
+want to be sure it is the file that was built here.
+EOT
+          cd stage && powershell -Command "Compress-Archive -Path SaveHarbour -DestinationPath ../SaveHarbour-${{ steps.v.outputs.ver }}-windows-x86_64.zip -Force"
+
+      - name: Checksum
+        run: cd stage/.. && sha256sum "SaveHarbour-${{ steps.v.outputs.ver }}-windows-x86_64.zip" > "SaveHarbour-${{ steps.v.outputs.ver }}-windows-x86_64.zip.sha256"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: saveharbour-windows-x86_64
+          path: |
+            SaveHarbour-*-windows-x86_64.zip
+            SaveHarbour-*-windows-x86_64.zip.sha256
+          if-no-files-found: error
+          retention-days: 90
